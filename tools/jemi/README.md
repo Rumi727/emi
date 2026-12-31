@@ -13,6 +13,7 @@
 - `test_jemi_log_parser.py`: 익명화된 실제 형식 이벤트 기반 정상 케이스, 모든 불변 조건에 대한 네거티브 컨트롤, 컴포지터/드라이버 종료 코드 분리 및 임시 스냅샷 주입 단위 테스트
 
 ## 검증 불변 조건
+크래프팅 테스트는 실제 인벤토리 화면에서 JEI 컨텍스트 전용 핸들러를 호출한다. 미리보기와 실행이 순서대로 한 번씩 호출되고 최대 수량 요청과 3×3 중앙 슬롯이 전달되는지 검증한다. 성공 시 `[JEMI-TRANSFER] PASS`가 기록된다. 테스트 핸들러는 패킷을 보내거나 재료를 이동하지 않는다. MezzConfig 0.7.3은 26.4.1에서 로드되지 않으므로 아래 예시는 26.4를 지정한다.
 
 1. **양수 JEP 인덱스 (`JEP_INDEX`)**:
    - `totalRecipes > 0`, `jepCategories > 0`, `jepRecipes > 0`
@@ -57,6 +58,7 @@ python3 -m unittest discover -s tools/jemi -p 'test_*.py' -v
 ```bash
 JAVA25_HOME=/path/to/jdk-25 \
   python3 tools/jemi/run_jemi_drag_test.py \
+    --mc-target 26.4 \
     --jei-jar /path/to/jei-26.4-fabric.jar \
     --mezz-config-jar /path/to/mezz_config-26.4-fabric.jar \
     --jep-jar /path/to/JustEnoughProfessions-fabric-26.4.jar

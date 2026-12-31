@@ -25,6 +25,8 @@ import dev.emi.emi.runtime.EmiDrawContext;
 import dev.emi.emi.runtime.EmiLog;
 import dev.emi.emi.screen.EmiScreenManager;
 import mezz.jei.api.constants.ModIds;
+import mezz.jei.common.transfer.RecipeTransferContext;
+import mezz.jei.common.transfer.RecipeTransferLifecycleManager;
 import mezz.jei.api.gui.builder.IIngredientAcceptor;
 import mezz.jei.api.ingredients.IIngredientType;
 import mezz.jei.api.ingredients.ITypedIngredient;
@@ -152,7 +154,6 @@ public class JemiRecipeHandler<T extends AbstractContainerMenu, R> implements Em
 		}
 	}
 
-	// Preserve the legacy JEI transfer call until a tested migration can preserve crafting semantics.
 	@SuppressWarnings({"unchecked", "removal"})
 	private IRecipeTransferError jeiCraft(EmiRecipe recipe, EmiCraftContext<T> context, boolean craft, JemiRecipeSlotsView view) {
 		try {
@@ -176,7 +177,16 @@ public class JemiRecipeHandler<T extends AbstractContainerMenu, R> implements Em
 				return () -> IRecipeTransferError.Type.INTERNAL;
 			}
 
-			return handler.transferRecipe(context.getScreenHandler(), recipeArg, view, client.player, context.getAmount() > 1, craft);
+			// JEI's context overload also dispatches to legacy handlers.
+			IRecipeCategory<?> category = recipe instanceof JemiRecipe jr ? jr.category : JemiPlugin.getJeiCategory(recipe.getCategory());
+			IRecipeType<R> transferType = category == null ? type : (IRecipeType<R>) category.getRecipeType();
+			var lifecycle = new RecipeTransferLifecycleManager(JemiPlugin.runtime.getRecipeTransferManager().getRecipeTransferListeners());
+			var transfer = new RecipeTransferContext<R, T>(recipeArg, transferType, context.getScreen(), view,
+				client.player, context.getAmount() > 1, lifecycle::completeRecipeTransfer);
+			if (craft) {
+				lifecycle.beforeRecipeTransfer(transfer);
+			}
+			return handler.transferRecipe(transfer, craft);
 		} catch (Exception e) {
 			EmiLog.error("Error executing JEI craft", e);
 		}
@@ -242,14 +252,12 @@ public class JemiRecipeHandler<T extends AbstractContainerMenu, R> implements Em
 						addIngredients(builder, slotWidgets, recipe.getInputs(), RecipeIngredientRole.INPUT);
 					}
 				} else {
-					if (ecr.canFit(1, 3)) {
-						addBlankIngredients(builder, slotWidgets, 1, RecipeIngredientRole.INPUT);
-						blankedSlots += 1;
-					} else if (ecr.canFit(3, 1) || (ecr.canFit(3, 2) && !ecr.canFit(2, 2))) {
-						addBlankIngredients(builder, slotWidgets, 3, RecipeIngredientRole.INPUT);
-						blankedSlots += 3;
-					}
-					addIngredients(builder, slotWidgets, recipe.getInputs().subList(0, Math.max(9, recipe.getInputs().size()) - blankedSlots), RecipeIngredientRole.INPUT);
+					// Match EmiCraftingRecipe.addWidgets, including short, unpadded input lists.
+					int offset = (ecr.canFit(1, 3) ? 1 : 0) + (ecr.canFit(3, 1) ? 3 : 0);
+					addBlankIngredients(builder, slotWidgets, offset, RecipeIngredientRole.INPUT);
+					int count = Math.min(recipe.getInputs().size(), 9 - offset);
+					addIngredients(builder, slotWidgets, recipe.getInputs().subList(0, count), RecipeIngredientRole.INPUT);
+					blankedSlots = offset;
 				}
 			} else {
 				addIngredients(builder, slotWidgets, recipe.getInputs(), RecipeIngredientRole.INPUT);

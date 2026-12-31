@@ -1,6 +1,20 @@
 package dev.emi.emi.jemi.test;
 
 import java.util.List;
+import java.util.Optional;
+import dev.emi.emi.api.recipe.EmiCraftingRecipe;
+import dev.emi.emi.api.recipe.handler.EmiCraftContext;
+import dev.emi.emi.api.stack.EmiStack;
+import dev.emi.emi.jemi.JemiRecipeHandler;
+import mezz.jei.api.recipe.RecipeIngredientRole;
+import mezz.jei.api.recipe.transfer.IRecipeTransferContext;
+import mezz.jei.api.recipe.transfer.IRecipeTransferError;
+import mezz.jei.api.recipe.transfer.IRecipeTransferHandler;
+import mezz.jei.api.recipe.transfer.RecipeTransferResult;
+import mezz.jei.api.recipe.types.IRecipeType;
+import net.minecraft.world.inventory.InventoryMenu;
+import net.minecraft.world.inventory.MenuType;
+import net.minecraft.world.item.Items;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import dev.emi.emi.EmiPort;
@@ -162,6 +176,10 @@ public class JemiGhostDragFixturePlugin implements IModPlugin {
 		}
 
 		if (!loggedInventoryLayout && screen instanceof InventoryScreen inv && EmiReloadManager.isLoaded()) {
+			if (!transferChecked) {
+				checkTransfer(inv);
+				transferChecked = true;
+			}
 			EmiScreenManager.SidebarPanel panel = EmiScreenManager.getPanelFor(SidebarType.INDEX);
 			if (panel != null && panel.space != null && panel.space.th > 0 && panel.space.getWidth(0) > 0) {
 				double scale = client.getWindow().getGuiScale();
@@ -183,5 +201,38 @@ public class JemiGhostDragFixturePlugin implements IModPlugin {
 					+ " slot2Px=" + Math.round(s2GuiX * scale) + "," + Math.round(s2GuiY * scale));
 			}
 		}
+	}
+
+	private static boolean transferChecked;
+
+	// A context-only JEI handler. No packets or inventory mutations in this fixture.
+	private static void checkTransfer(InventoryScreen screen) {
+		var recipe = new EmiCraftingRecipe(List.of(EmiStack.of(Items.STONE)), EmiStack.of(Items.STONE_BUTTON), null, false);
+		var calls = new java.util.ArrayList<Boolean>();
+		var bridge = new JemiRecipeHandler<>(new IRecipeTransferHandler<InventoryMenu, Object>() {
+			public Class<InventoryMenu> getContainerClass() { return InventoryMenu.class; }
+			public Optional<MenuType<InventoryMenu>> getMenuType() { return Optional.empty(); }
+			public IRecipeType<Object> getRecipeType() {
+				return IRecipeType.create("jei", "universal_recipe_transfer_handler", Object.class);
+			}
+			@Override
+			public IRecipeTransferError transferRecipe(IRecipeTransferContext<Object, InventoryMenu> ctx, boolean execute) {
+				var inputs = ctx.getRecipeSlots().getSlotViews(RecipeIngredientRole.INPUT);
+				if (ctx.getRecipe() != recipe || ctx.getContainer() != screen.getMenu() || ctx.getScreen() != screen
+						|| !ctx.isMaxTransfer() || inputs.size() != 9 || inputs.get(4).isEmpty()
+						|| inputs.stream().filter(slot -> !slot.isEmpty()).count() != 1) {
+					throw new AssertionError("Incorrect JEI transfer context or centered grid");
+				}
+				calls.add(execute);
+				if (execute) ctx.completeRecipeTransfer(RecipeTransferResult.SUCCESS);
+				return null;
+			}
+		});
+		var context = new EmiCraftContext<>(screen, bridge.getInventory(screen), EmiCraftContext.Type.FILL_BUTTON,
+			EmiCraftContext.Destination.NONE, 64);
+		if (!bridge.canCraft(recipe, context) || !bridge.craft(recipe, context) || !calls.equals(List.of(false, true))) {
+			throw new AssertionError("JEI transfer failed: " + calls);
+		}
+		EmiLog.info("[JEMI-TRANSFER] PASS preview, execute, max transfer, centered grid");
 	}
 }
