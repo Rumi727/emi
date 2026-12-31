@@ -26,6 +26,7 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
 import net.neoforged.neoforge.client.NeoForgeRenderTypes;
 import net.neoforged.neoforge.client.event.AddClientReloadListenersEvent;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ContainerScreenEvent;
 import net.neoforged.neoforge.client.event.ModelEvent;
 import net.neoforged.neoforge.client.event.RecipesReceivedEvent;
@@ -38,7 +39,7 @@ import net.neoforged.neoforge.event.TagsUpdatedEvent;
 @EventBusSubscriber(modid = "emi", value = Dist.CLIENT)
 public class EmiClientNeoForge {
 
-    public static PreparedRecipes SYNCED_RECIPES = null;
+    public static volatile PreparedRecipes SYNCED_RECIPES = null;
 	
 	@SubscribeEvent
 	public static void clientInit(FMLClientSetupEvent event) {
@@ -47,6 +48,7 @@ public class EmiClientNeoForge {
 		EmiNetwork.initClient(packet -> ClientPacketDistributor.sendToServer(EmiPacketHandler.wrap(packet)));
 		NeoForge.EVENT_BUS.addListener(EmiClientNeoForge::recipesReloaded);
 		NeoForge.EVENT_BUS.addListener(EmiClientNeoForge::tagsReloaded);
+		NeoForge.EVENT_BUS.addListener(EmiClientNeoForge::playerLoggedOut);
 		NeoForge.EVENT_BUS.addListener(EmiClientNeoForge::renderScreenForeground);
 		NeoForge.EVENT_BUS.addListener(EmiClientNeoForge::postRenderScreen);
 		ModList.get().getModContainerById("emi").orElseThrow().registerExtensionPoint(IConfigScreenFactory.class,
@@ -71,6 +73,10 @@ public class EmiClientNeoForge {
 
 	public static void tagsReloaded(TagsUpdatedEvent event) {
 		EmiReloadManager.reloadTags();
+	}
+
+	public static void playerLoggedOut(ClientPlayerNetworkEvent.LoggingOut event) {
+		SYNCED_RECIPES = null;
 	}
 
 	public static void renderScreenForeground(ContainerScreenEvent.Render.Foreground event) {

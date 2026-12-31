@@ -1,10 +1,9 @@
 package dev.emi.emi.platform.neoforge;
 
-import net.minecraft.recipe.RecipeType;
+import net.minecraft.registry.Registries;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
-import net.neoforged.neoforge.client.event.RecipesReceivedEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.OnDatapackSyncEvent;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
@@ -46,14 +45,6 @@ public class EmiNeoForge {
     }
 
     public void datapackSync(OnDatapackSyncEvent event) {
-        event.sendRecipes(
-                RecipeType.CRAFTING,
-                RecipeType.STONECUTTING,
-                RecipeType.SMELTING,
-                RecipeType.SMOKING,
-                RecipeType.BLASTING,
-                RecipeType.CAMPFIRE_COOKING,
-                RecipeType.SMITHING
-        );
+        event.sendRecipes(Registries.RECIPE_TYPE);
     }
 }

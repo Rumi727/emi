@@ -52,6 +52,7 @@ import net.minecraft.potion.Potion;
 import net.minecraft.potion.Potions;
 import net.minecraft.recipe.BrewingRecipeRegistry;
 import net.minecraft.recipe.Ingredient;
+import net.minecraft.recipe.PreparedRecipes;
 import net.minecraft.recipe.Recipe;
 import net.minecraft.recipe.RecipeEntry;
 import net.minecraft.recipe.RecipeManager;
@@ -67,8 +68,19 @@ import net.minecraft.util.context.ContextParameterMap;
 import net.minecraft.world.World;
 
 public class EmiAgnosFabric extends EmiAgnos {
+	private static volatile PreparedRecipes receivedRecipeMap;
+
 	static {
 		EmiAgnos.delegate = new EmiAgnosFabric();
+	}
+
+	public static void setReceivedRecipeMap(PreparedRecipes recipeMap) {
+		receivedRecipeMap = recipeMap;
+	}
+
+	private static PreparedRecipes getReceivedRecipeMap() {
+		PreparedRecipes map = receivedRecipeMap;
+		return map != null ? map : PreparedRecipes.EMPTY;
 	}
 
 	@Override
@@ -278,29 +290,29 @@ public class EmiAgnosFabric extends EmiAgnos {
     @Override
     protected <I extends RecipeInput, T extends Recipe<I>> Collection<RecipeEntry<T>> getAllRecipesOfTypeAgnos(RecipeManager recipeManager,
                                                                                      RecipeType<T> recipeType) {
-        return recipeManager.getSynchronizedRecipes().getAllOfType(recipeType);
+        return getReceivedRecipeMap().getAll(recipeType);
     }
 
     @Override
     protected <I extends RecipeInput, T extends Recipe<I>> Stream<RecipeEntry<T>> getAllMatchesRecipeAgnos(
             RecipeManager recipeManager, RecipeType<T> recipeType, I input, World world) {
-        return recipeManager.getSynchronizedRecipes().getAllMatches(recipeType, input, world);
+        return getReceivedRecipeMap().find(recipeType, input, world);
     }
 
     @Override
     protected <I extends RecipeInput, T extends Recipe<I>> Optional<RecipeEntry<T>> getFirstMatchRecipeAgnos(
             RecipeManager recipeManager, RecipeType<T> recipeType, I input, World world) {
-        return recipeManager.getSynchronizedRecipes().getFirstMatch(recipeType, input, world);
+        return getReceivedRecipeMap().find(recipeType, input, world).findFirst();
     }
 
     @Override
     protected Collection<RecipeEntry<?>> getAllRecipesAgnos(RecipeManager recipeManager) {
-        return recipeManager.getSynchronizedRecipes().recipes();
+        return getReceivedRecipeMap().recipes();
     }
 
     @Override
     protected RecipeEntry<?> getRecipeAgnos(RecipeManager recipeManager, Identifier id) {
-        return recipeManager.getSynchronizedRecipes().get(RegistryKey.of(RegistryKeys.RECIPE, id));
+        return getReceivedRecipeMap().get(RegistryKey.of(RegistryKeys.RECIPE, id));
     }
 
 }

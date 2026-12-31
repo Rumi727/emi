@@ -16,6 +16,7 @@ import net.minecraft.client.util.SpriteIdentifier;
 import net.minecraft.component.ComponentChanges;
 import net.minecraft.enchantment.Enchantment;
 import net.minecraft.item.PotionItem;
+import net.minecraft.recipe.PreparedRecipes;
 import net.minecraft.recipe.Recipe;
 import net.minecraft.recipe.RecipeEntry;
 import net.minecraft.recipe.RecipeManager;
@@ -346,33 +347,38 @@ public class EmiAgnosNeoForge extends EmiAgnos {
 //		return stack.isBookEnchantable(enchantedBook);
 	}
 
+    private static PreparedRecipes getSyncedRecipes() {
+        PreparedRecipes recipes = EmiClientNeoForge.SYNCED_RECIPES;
+        return recipes != null ? recipes : PreparedRecipes.EMPTY;
+    }
+
     @Override
     protected <I extends RecipeInput, T extends Recipe<I>> Collection<RecipeEntry<T>> getAllRecipesOfTypeAgnos(
             RecipeManager recipeManager,
             RecipeType<T> recipeType) {
-        return EmiClientNeoForge.SYNCED_RECIPES.getAll(recipeType);
+        return getSyncedRecipes().getAll(recipeType);
     }
 
     @Override
     protected <I extends RecipeInput, T extends Recipe<I>> Stream<RecipeEntry<T>> getAllMatchesRecipeAgnos(
             RecipeManager recipeManager, RecipeType<T> recipeType, I input, World world) {
-        return EmiClientNeoForge.SYNCED_RECIPES.find(recipeType, input, world);
+        return getSyncedRecipes().find(recipeType, input, world);
     }
 
     @Override
     protected <I extends RecipeInput, T extends Recipe<I>> Optional<RecipeEntry<T>> getFirstMatchRecipeAgnos(
             RecipeManager recipeManager, RecipeType<T> recipeType, I input, World world) {
-        return EmiClientNeoForge.SYNCED_RECIPES.find(recipeType, input, world).findFirst();
+        return getSyncedRecipes().find(recipeType, input, world).findFirst();
     }
 
     @Override
     protected Collection<RecipeEntry<?>> getAllRecipesAgnos(RecipeManager recipeManager) {
-        return EmiClientNeoForge.SYNCED_RECIPES.recipes();
+        return getSyncedRecipes().recipes();
     }
 
     @Override
     protected RecipeEntry<?> getRecipeAgnos(RecipeManager recipeManager, Identifier id) {
-        return EmiClientNeoForge.SYNCED_RECIPES.get(RegistryKey.of(RegistryKeys.RECIPE, id));
+        return getSyncedRecipes().get(RegistryKey.of(RegistryKeys.RECIPE, id));
     }
 
 }
