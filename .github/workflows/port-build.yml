@@ -66,5 +66,8 @@ jobs:
           distribution: temurin
           java-version: ${{ matrix.java }}
 
+      - name: Run ${{ matrix.version }} regression tests
+        run: sh gradlew -PmcTarget="${{ matrix.version }}" :xplat:fallbackRegressionTest :xplat:jemiDragDropTest :fabric:recipeSyncBoundaryTest
+
       - name: Build ${{ matrix.version }} (Fabric & NeoForge)
         run: python3 tools/port.py build "${{ matrix.version }}" --loader both

@@ -13,6 +13,7 @@ import dev.emi.emi.platform.EmiClient;
 import dev.emi.emi.runtime.EmiClientRecipeFallback;
 import dev.emi.emi.runtime.EmiLog;
 import dev.emi.emi.runtime.EmiReloadManager;
+import dev.emi.emi.screen.EmiScreenManager;
 
 @Mixin(Minecraft.class)
 public class MinecraftClientMixin {
@@ -38,10 +39,13 @@ public class MinecraftClientMixin {
 	@Inject(at = @At("TAIL"), method = "tick")
 	private void pfemi$clientRecipeFallbackTick(CallbackInfo info) {
 		EmiClientRecipeFallback.tick();
+		Minecraft client = Minecraft.getInstance();
+		EmiScreenManager.checkActiveScreen(client.gui != null ? client.gui.screen() : null);
 	}
 
 	@Inject(at = @At("HEAD"), method = "disconnect(Lnet/minecraft/client/gui/screens/Screen;ZZ)V")
 	private void disconnect(CallbackInfo info) {
+		EmiScreenManager.clearDraggedStack();
 		EmiClientRecipeFallback.reset();
 		EmiLog.info("Disconnecting from server, EMI data cleared");
 		EmiReloadManager.clear();

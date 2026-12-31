@@ -47,12 +47,8 @@ public final class EmiClientRecipeFallback {
         // A genuine EMI server can synchronize its complete recipe set. Never
         // overlay bundled vanilla recipes on that explicitly modded protocol.
         if (EmiClient.onServer) {
-            if (fallbackMap != null) {
-                fallbackMap = null;
-                vanillaMap = null;
-                VanillaRecipeTags.clear();
-                EmiLog.info("EMI server detected; switched back to server-authoritative recipes");
-                EmiReloadManager.reload();
+            if (fallbackMap != null || vanillaMap != null) {
+                onServerDetected();
             }
             return;
         }
@@ -75,6 +71,7 @@ public final class EmiClientRecipeFallback {
         attempted = true;
         RecipeMap vanilla = VanillaClientRecipeLoader.load(client.level.registryAccess());
         if (connection != current || client.level == null || EmiClient.onServer) {
+            VanillaRecipeTags.clear();
             return;
         }
         if (vanilla == null || vanilla.values().isEmpty()) {
@@ -89,7 +86,7 @@ public final class EmiClientRecipeFallback {
         EmiLog.warn("Using bundled vanilla recipe browser; server recipes take precedence, but unavailable server data may differ");
         if (client.player != null) {
             client.gui.hud.getChat().addClientSystemMessage(
-                    Component.literal("[PF-EMI] Using vanilla recipe references; server-specific recipes or restrictions may differ.")
+                    Component.translatable("emi.message.vanilla_recipe_fallback")
                             .withStyle(ChatFormatting.YELLOW));
         }
         EmiReloadManager.reload();
@@ -111,12 +108,27 @@ public final class EmiClientRecipeFallback {
         return EmiSyncedRecipeMaps.fromHolders(combined.values());
     }
 
+    /** Runs on the Minecraft client thread when an EMI server handshake is received. */
+    public static void onServerDetected() {
+        EmiClient.onServer = true;
+        boolean wasActive = fallbackMap != null || vanillaMap != null;
+        if (!wasActive) {
+            return;
+        }
+        fallbackMap = null;
+        vanillaMap = null;
+        lastServerMap = null;
+        VanillaRecipeTags.clear();
+        EmiLog.info("EMI server detected; switched back to server-authoritative recipes");
+        EmiReloadManager.reload();
+    }
+
     public static RecipeMap getFallbackMap() {
-        return fallbackMap;
+        return EmiClient.onServer ? null : fallbackMap;
     }
 
     public static boolean isUsingFallback() {
-        return fallbackMap != null && !EmiClient.onServer;
+        return getFallbackMap() != null;
     }
 
     public static void reset() {

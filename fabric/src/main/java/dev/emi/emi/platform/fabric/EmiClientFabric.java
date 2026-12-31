@@ -1,8 +1,10 @@
 package dev.emi.emi.platform.fabric;
 
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 
+import dev.emi.emi.EmiSyncedRecipeMaps;
 import dev.emi.emi.data.EmiData;
 import dev.emi.emi.network.CommandS2CPacket;
 import dev.emi.emi.network.EmiChessPacket;
@@ -10,6 +12,7 @@ import dev.emi.emi.network.EmiNetwork;
 import dev.emi.emi.network.EmiPacket;
 import dev.emi.emi.network.PingS2CPacket;
 import dev.emi.emi.platform.EmiClient;
+import dev.emi.emi.runtime.EmiClientRecipeFallback;
 import dev.emi.emi.runtime.EmiReloadManager;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
@@ -18,6 +21,7 @@ import net.fabricmc.fabric.api.client.recipe.v1.sync.ClientRecipeSynchronizedEve
 import net.fabricmc.fabric.api.recipe.v1.sync.RecipeSynchronization;
 import net.fabricmc.fabric.api.resource.IdentifiableResourceReloadListener;
 import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
+import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamDecoder;
@@ -28,6 +32,7 @@ import net.minecraft.server.packs.resources.PreparableReloadListener;
 import net.minecraft.world.item.crafting.RecipeSerializer;
 
 public class EmiClientFabric implements ClientModInitializer {
+	private static final FabricRecipeSyncBoundaryTracker RECIPE_SYNC_BOUNDARY = new FabricRecipeSyncBoundaryTracker();
 
 	@Override
 	public void onInitializeClient() {
@@ -62,10 +67,22 @@ public class EmiClientFabric implements ClientModInitializer {
 		registerPacketReader(EmiNetwork.PING, PingS2CPacket::new);
 		registerPacketReader(EmiNetwork.COMMAND, CommandS2CPacket::new);
 		registerPacketReader(EmiNetwork.CHESS, EmiChessPacket.S2C::new);
+		ClientPlayNetworking.registerGlobalReceiver(EmiRecipeSyncBoundaryPayload.TYPE, (payload, context) -> {
+			ClientPacketListener connection = context.player() != null
+				? context.player().connection
+				: context.client().getConnection();
+			if (!payload.end()) {
+				RECIPE_SYNC_BOUNDARY.onSyncStart(connection);
+			} else if (RECIPE_SYNC_BOUNDARY.onSyncEnd(connection)) {
+				EmiAgnosFabric.setReceivedRecipeMap(EmiSyncedRecipeMaps.fromHolders(List.of()));
+				EmiReloadManager.reloadRecipes();
+			}
+		});
 
 		registerVanillaRecipeSerializers();
 
 		ClientRecipeSynchronizedEvent.EVENT.register((client, recipes) -> {
+			RECIPE_SYNC_BOUNDARY.onRecipesSynchronized();
             // Recipe registries are reloadable and not present in the ordinary
             // client connection RegistryAccess on Minecraft 26.3.  Use the
             // Fabric-synchronized RecipeHolders, not a nonexistent registry.
@@ -77,7 +94,9 @@ public class EmiClientFabric implements ClientModInitializer {
         });
 
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+			RECIPE_SYNC_BOUNDARY.onDisconnect();
 			EmiAgnosFabric.setReceivedRecipeMap(null);
+			EmiClientRecipeFallback.reset();
 		});
 	}
 

@@ -56,6 +56,61 @@ def apiJar = tasks.register('apiJar', Jar, {
 	exclude 'dev/emi/emi/api/stack/ListEmiIngredient**'
 })
 
+def fallbackTestClassesDir = layout.buildDirectory.dir("classes/fallbackTest")
+
+def compileFallbackRegressionTest = tasks.register("compileFallbackRegressionTest", JavaCompile) {
+	group = "verification"
+	description = "Compile isolated fallback state regression tests against production fallback classes."
+	source = files(
+			fileTree("src/fallbackTest/java"),
+			file("src/main/java/dev/emi/emi/platform/EmiClient.java"),
+			file("src/main/java/dev/emi/emi/network/EmiPacket.java"),
+			file("src/main/java/dev/emi/emi/network/PingS2CPacket.java"),
+			file("src/main/java/dev/emi/emi/runtime/EmiClientRecipeFallback.java")
+	)
+	classpath = files()
+	destinationDirectory.set(fallbackTestClassesDir)
+	options.encoding = "UTF-8"
+	options.release = 25
+}
+
+def fallbackRegressionTest = tasks.register("fallbackRegressionTest", JavaExec) {
+	group = "verification"
+	description = "Execute isolated regression tests for production EmiClientRecipeFallback state transitions."
+	dependsOn(compileFallbackRegressionTest)
+	classpath = files(fallbackTestClassesDir)
+	mainClass.set("dev.emi.emi.runtime.EmiClientRecipeFallbackRegressionTest")
+	args(file("src/main/resources/assets/emi/lang").absolutePath)
+}
+
+def jemiDragDropTestClassesDir = layout.buildDirectory.dir("classes/jemiDragDropTest")
+
+def compileJemiDragDropTest = tasks.register("compileJemiDragDropTest", JavaCompile) {
+	group = "verification"
+	description = "Compile isolated JEMI ghost drag-drop lifecycle tests against production classes."
+	source = files(
+			fileTree("src/jemiDragDropTest/java"),
+			file("src/main/java/dev/emi/emi/registry/EmiDragDropHandlers.java"),
+			file("src/main/java/dev/emi/emi/jemi/runtime/JemiDragDropHandler.java")
+	)
+	classpath = files()
+	destinationDirectory.set(jemiDragDropTestClassesDir)
+	options.encoding = "UTF-8"
+	options.release = 25
+}
+
+def jemiDragDropTest = tasks.register("jemiDragDropTest", JavaExec) {
+	group = "verification"
+	description = "Execute isolated regression tests for production JemiDragDropHandler and EmiDragDropHandlers."
+	dependsOn(compileJemiDragDropTest)
+	classpath = files(jemiDragDropTestClassesDir)
+	mainClass.set("dev.emi.emi.jemi.runtime.JemiDragDropHandlerRegressionTest")
+}
+
+tasks.named("test").configure {
+	dependsOn(fallbackRegressionTest, jemiDragDropTest)
+}
+
 tasks.named("build").configure {
 	dependsOn(filteredSourcesJar, apiJar)
 }

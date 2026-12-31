@@ -123,6 +123,33 @@ def apiJar = tasks.register('apiJar', Jar, {
 	exclude 'dev/emi/emi/api/stack/ListEmiIngredient**'
 })
 
+def boundaryTestClassesDir = layout.buildDirectory.dir("classes/boundaryTest")
+
+def compileRecipeSyncBoundaryTest = tasks.register("compileRecipeSyncBoundaryTest", JavaCompile) {
+	group = "verification"
+	description = "Compile isolated Fabric recipe sync boundary tracker tests."
+	source = files(
+			fileTree("src/boundaryTest/java"),
+			file("src/main/java/dev/emi/emi/platform/fabric/FabricRecipeSyncBoundaryTracker.java")
+	)
+	classpath = files()
+	destinationDirectory.set(boundaryTestClassesDir)
+	options.encoding = "UTF-8"
+	options.release = 25
+}
+
+def recipeSyncBoundaryTest = tasks.register("recipeSyncBoundaryTest", JavaExec) {
+	group = "verification"
+	description = "Execute isolated regression tests for production FabricRecipeSyncBoundaryTracker."
+	dependsOn(compileRecipeSyncBoundaryTest)
+	classpath = files(boundaryTestClassesDir)
+	mainClass.set("dev.emi.emi.platform.fabric.FabricRecipeSyncBoundaryTrackerTest")
+}
+
+tasks.named("test").configure {
+	dependsOn(recipeSyncBoundaryTest)
+}
+
 tasks.named("build").configure {
 	dependsOn(filteredSourcesJar, apiJar)
 }

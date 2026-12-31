@@ -870,5 +870,6 @@
   "emi.button_offset.y": "Vertical Offset",
   "emi.inventory_highlight.dim": "Dim Unmatched (default)",
   "emi.inventory_highlight.outline": "Outline Matches",
-  "emi.inventory_highlight.dim-and-outline": "Dim and Outline"
+  "emi.inventory_highlight.dim-and-outline": "Dim and Outline",
+  "emi.message.vanilla_recipe_fallback": "[EMI] Using vanilla recipe references; missing, deleted, or server-specific recipes and restrictions may differ."
 }

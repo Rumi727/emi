@@ -32,6 +32,11 @@ public class ScreenMixin {
 		}
 	}
 
+	@Inject(at = @At("HEAD"), method = "removed()V")
+	private void removed(CallbackInfo info) {
+		EmiScreenManager.onScreenRemoved((Screen) (Object) this);
+	}
+
 	@Inject(at = @At("TAIL"), method = "extractRenderStateWithTooltipAndSubtitles(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V")
 	private void renderWithTooltipTail(GuiGraphicsExtractor raw, CallbackInfo info) {
 		if ((Object) this instanceof AbstractContainerScreen && !EmiAgnos.isForge()) {
