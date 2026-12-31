@@ -7,40 +7,41 @@ import java.util.stream.Stream;
 
 import dev.emi.emi.EmiPort;
 import dev.emi.emi.api.stack.EmiStack;
+import dev.emi.emi.registry.EmiTags;
 import dev.emi.emi.runtime.EmiTagKey;
+import net.minecraft.item.BlockItem;
 
 public class RegexTagQuery extends Query {
 	private final Set<Object> valid;
 
 	public RegexTagQuery(String name) {
-		Pattern p = null;
+		Pattern p;
 		try {
 			p = Pattern.compile(name, Pattern.CASE_INSENSITIVE);
 		} catch (Exception e) {
+			p = null;
 		}
 		if (p == null) {
 			valid = Set.of();
 		} else {
 			final Pattern pat = p;
 			valid = Stream.<EmiTagKey<?>>concat(
-				EmiTagKey.fromRegistry(EmiPort.getItemRegistry()),
+				EmiTags.TAGS.stream(),
 				EmiTagKey.fromRegistry(EmiPort.getBlockRegistry())
 			).filter(t -> {
-				if (t.hasTranslation()) {
-					if (pat.matcher(t.getTagName().getString().toLowerCase()).find()) {
-						return true;
-					}
-				}
-				if (pat.matcher(t.id().toString()).find()) {
+				if (t.hasTranslation() && pat.matcher(t.getTagName().getString()).find()) {
 					return true;
 				}
-				return false;
-			}).flatMap(v -> v.stream()).collect(Collectors.toSet());
+				return pat.matcher(t.id().toString()).find();
+			}).flatMap(EmiTagKey::stream).collect(Collectors.toSet());
 		}
 	}
 
 	@Override
 	public boolean matches(EmiStack stack) {
+		if (stack.getKey() instanceof BlockItem item && valid.contains(item.getBlock())) {
+			return true;
+		}
 		return valid.contains(stack.getKey());
 	}
 }

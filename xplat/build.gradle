@@ -94,8 +94,33 @@ def jemiDragDropTest = tasks.register("jemiDragDropTest", JavaExec) {
 	mainClass.set("dev.emi.emi.jemi.runtime.JemiDragDropHandlerRegressionTest")
 }
 
+def tagQueryTestClassesDir = layout.buildDirectory.dir("classes/tagQueryTest")
+
+def compileTagQueryTest = tasks.register("compileTagQueryTest", JavaCompile) {
+	group = "verification"
+	description = "Compile isolated TagQuery and RegexTagQuery regression tests against production classes."
+	source = files(
+			fileTree("src/tagQueryTest/java"),
+			file("src/main/java/dev/emi/emi/search/Query.java"),
+			file("src/main/java/dev/emi/emi/search/TagQuery.java"),
+			file("src/main/java/dev/emi/emi/search/RegexTagQuery.java")
+	)
+	classpath = files()
+	destinationDirectory.set(tagQueryTestClassesDir)
+	options.encoding = "UTF-8"
+	options.release = 21
+}
+
+def tagQueryTest = tasks.register("tagQueryTest", JavaExec) {
+	group = "verification"
+	description = "Execute isolated regression tests for production TagQuery and RegexTagQuery."
+	dependsOn(compileTagQueryTest)
+	classpath = files(tagQueryTestClassesDir)
+	mainClass.set("dev.emi.emi.search.TagQueryRegressionTest")
+}
+
 tasks.named("test").configure {
-	dependsOn(jemiDragDropTest)
+	dependsOn(jemiDragDropTest, tagQueryTest)
 }
 
 tasks.named("build").configure {
