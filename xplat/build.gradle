@@ -23,10 +23,21 @@ dependencies {
 }
 
 processResources {
+	def fabricApiMinVersion = rootProject.fabric_api_version.split('\\+')[0]
 	inputs.property "version", project(":fabric").version
+	inputs.property "minecraft_version", rootProject.minecraft_version
+	inputs.property "minecraft_fabric_dependency", rootProject.minecraft_fabric_dependency
+	inputs.property "fabric_loader_version", rootProject.fabric_loader_version
+	inputs.property "fabric_api_min_version", fabricApiMinVersion
 
 	filesMatching("fabric.mod.json") {
-		expand "version": project(":fabric").version
+		expand(
+			"version": project(":fabric").version,
+			"minecraft_version": rootProject.minecraft_version,
+			"minecraft_fabric_dependency": rootProject.minecraft_fabric_dependency,
+			"fabric_loader_version": rootProject.fabric_loader_version,
+			"fabric_api_min_version": fabricApiMinVersion
+		)
 	}
 }
 
@@ -61,38 +72,4 @@ def apiJar = tasks.register('apiJar', Jar, {
 
 tasks.named("build").configure {
 	dependsOn(filteredSourcesJar, apiJar)
-}
-
-publishing {
-	publications {
-		register('maven', MavenPublication) {
-			artifactId = "${rootProject.name}-xplat-intermediary"
-			version = project.ext.mavenVersion
-			artifact(remapJar) {
-				builtBy remapJar
-				classifier = null
-			}
-			artifact(filteredSourcesJar) {
-				builtBy filteredSourcesJar
-				classifier = 'sources'
-			}
-			artifact(apiJar) {
-				builtBy apiJar
-				classifier = 'api'
-			}
-		}
-	}
-	setupRepositories(repositories)
-}
-
-void setupRepositories(RepositoryHandler repositories) {
-	if (project.hasProperty("mavenUrl")) {
-		repositories.maven {
-			url project.mavenUrl
-			credentials {
-				username project.mavenUsername
-				password project.mavenPassword
-			}
-		}
-	}
 }

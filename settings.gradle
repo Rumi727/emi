@@ -1,16 +1,31 @@
 pluginManagement {
-    repositories {
-        maven { url "https://maven.fabricmc.net/" }
-        maven { url "https://maven.architectury.dev/" }
-        maven { url "https://maven.minecraftforge.net/" }
-        gradlePluginPortal()
-    }
+	repositories {
+		maven { url "https://maven.fabricmc.net/" }
+		maven { url "https://maven.architectury.dev/" }
+		maven { url "https://maven.minecraftforge.net/" }
+		gradlePluginPortal()
+	}
+}
+
+def mcTarget = providers.gradleProperty("mcTarget").orElse("1.21.11").get().trim()
+if (!mcTarget || mcTarget.contains("/") || mcTarget.contains("\\") || mcTarget.contains("..")) {
+	throw new GradleException("Invalid mcTarget '${mcTarget}'.")
+}
+
+def targetPropertiesFile = file("versions/${mcTarget}.properties")
+if (!targetPropertiesFile.isFile()) {
+	def availableTargets = file("versions").listFiles()
+		?.findAll { it.isFile() && it.name.endsWith(".properties") }
+		?.collect { it.name.replace(".properties", "") }
+		?.sort() ?: []
+	throw new GradleException(
+		"Unknown mcTarget '${mcTarget}'. Expected ${targetPropertiesFile.path}. Available targets: ${availableTargets.join(', ')}"
+	)
 }
 
 include("xplat")
 include("xplat:mojmap")
 include("fabric")
-//include("forge")
 include("neoforge")
 
 rootProject.name = "emi"

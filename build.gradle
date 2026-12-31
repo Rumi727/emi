@@ -1,20 +1,36 @@
 plugins {
 	id "architectury-plugin" version "3.4-SNAPSHOT"
-	id "dev.architectury.loom" version "1.7-SNAPSHOT" apply false
+	id "dev.architectury.loom" version "1.13-SNAPSHOT" apply false
 }
+
+import org.objectweb.asm.ClassReader
+import org.objectweb.asm.ClassWriter
+
+apply from: rootProject.file('target.gradle')
+
+rootProject.ext.loadMcTarget('1.21.11', [
+	'minecraft_version',
+	'minecraft_fabric_dependency',
+	'minecraft_neoforge_dependency',
+	'architectury_version',
+	'yarn_mappings',
+	'fabric_loader_version',
+	'fabric_api_version',
+	'neoforge_version',
+	'neoforge_yarn_patch',
+	'jei_version',
+	'modmenu_version'
+])
 
 architectury {
 	minecraft = rootProject.minecraft_version
 }
 
-import org.objectweb.asm.ClassReader
-import org.objectweb.asm.ClassWriter
-import org.objectweb.asm.tree.ClassNode
-
 allprojects {
+	layout.buildDirectory.set(layout.projectDirectory.dir("build/${rootProject.mcTarget}"))
+
 	apply plugin: "java"
 	apply plugin: "architectury-plugin"
-	apply plugin: "maven-publish"
 
 	architectury {
 		compileOnly()
@@ -26,7 +42,7 @@ allprojects {
 		ext.mavenVersion += "-SNAPSHOT"
 	}
 	ext.mavenVersion += "+${rootProject.minecraft_version}"
-	version = "${project.ext.mavenVersion}+${project.name}"
+	version = "${project.ext.mavenVersion}-${project.name}"
 	group = rootProject.maven_group
 
 	repositories {
@@ -43,35 +59,47 @@ allprojects {
 	java {
 		withSourcesJar()
 	}
+}
 
+configure([project(':fabric'), project(':neoforge')]) {
 	def synthMixinDir = layout.buildDirectory.dir("generated-class")
+	def xplatCompileJava = project(':xplat').tasks.named('compileJava', JavaCompile)
+	def platformCompileJava = tasks.named('compileJava', JavaCompile)
 
-	tasks.register('generateClassLists') {
-		inputs.files(sourceSets.main.output.classesDirs)
+	def generateClassLists = tasks.register('generateClassLists') {
+		dependsOn(xplatCompileJava, platformCompileJava)
+		inputs.files(
+			xplatCompileJava.flatMap { it.destinationDirectory },
+			platformCompileJava.flatMap { it.destinationDirectory }
+		)
 		outputs.dir(synthMixinDir)
 
 		doLast {
 			def outputFile = new File(synthMixinDir.get().asFile, "dev/emi/emi/mixin/GlobalMixin.class")
 			outputFile.parentFile.mkdirs()
-			
-			def classNames = []
-			def classCount = 0
 
-			(project(":xplat").sourceSets.main.output.classesDirs + sourceSets.main.output.classesDirs).each { dir ->
+			def classNameSet = new TreeSet<String>()
+
+			[
+				xplatCompileJava.get().destinationDirectory.get().asFile,
+				platformCompileJava.get().destinationDirectory.get().asFile
+			].each { dir ->
 				if (dir.exists()) {
 					dir.eachFileRecurse(groovy.io.FileType.FILES) { file ->
-						def p = file.path.toLowerCase()
-						if (file.name.endsWith('.class') && !p.contains("mixin") && !p.contains('emiconfig$')) {
-							def relativePath = dir.toPath().relativize(file.toPath()).toString()
-							
-							def className = relativePath.replace('.class', '').replace(File.separator, '.')
-							
-							classNames += className
-							classCount++
+						if (file.name.endsWith('.class')) {
+							def relativePath = dir.toPath().relativize(file.toPath()).toString().replace(File.separator, '/')
+							def lowerRelativePath = relativePath.toLowerCase(Locale.ROOT)
+							if (!lowerRelativePath.contains('mixin') && !lowerRelativePath.contains('emiconfig$')) {
+								def className = relativePath.substring(0, relativePath.length() - '.class'.length()).replace('/', '.')
+								classNameSet.add(className)
+							}
 						}
 					}
 				}
 			}
+
+			def classNames = classNameSet.toList()
+			def classCount = classNames.size()
 
 			def parseHex = { hex ->
 				return hex.split().collect { j ->
@@ -82,7 +110,7 @@ allprojects {
 				return [(num >> 8), (num & 0xff)]
 			}
 
-			def binary = [0xca, 0xfe, 0xba, 0xbe, 0x00, 0x00, 0x00, 0x34];
+			def binary = [0xca, 0xfe, 0xba, 0xbe, 0x00, 0x00, 0x00, 0x34]
 			binary += u2(0x0b + classCount)
 			binary += parseHex("""
 				01 00 1d
@@ -130,9 +158,9 @@ allprojects {
 			for (int i = 0; i < classCount; i++) {
 				binary += parseHex("73") + u2(0x0b + i)
 			}
-			
-			ClassReader reader = new ClassReader(binary as byte[]);
-			ClassWriter writer = new ClassWriter(reader, 0);
+
+			ClassReader reader = new ClassReader(binary as byte[])
+			ClassWriter writer = new ClassWriter(reader, 0)
 
 			reader.accept(writer, 0)
 
@@ -140,11 +168,8 @@ allprojects {
 		}
 	}
 
-	if (!project.name.contains("xplat")) {
-		sourceSets {
-			main {
-				output.dir(synthMixinDir, builtBy: generateClassLists)
-			}
-		}
+	tasks.named('processResources', Copy).configure {
+		from(generateClassLists)
 	}
 }
+

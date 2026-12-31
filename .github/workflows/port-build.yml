@@ -1,0 +1,70 @@
+name: Port Build
+
+on:
+  pull_request:
+    paths:
+      - 'xplat/**'
+      - 'fabric/**'
+      - 'neoforge/**'
+      - 'versions/**'
+      - 'build.gradle'
+      - 'settings.gradle'
+      - 'target.gradle'
+      - 'gradle.properties'
+      - 'gradle/**'
+      - 'tools/**'
+      - '.github/workflows/port-build.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    name: Test CLI & Generate Matrix
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Run port CLI unit tests
+        run: python3 -m unittest discover -s tools -p 'test_*.py' -v
+
+      - name: Generate port build matrix
+        id: matrix
+        run: |
+          MATRIX="$(python3 tools/port.py list --json)"
+          echo "matrix=${MATRIX}" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build ${{ matrix.version }} (JDK ${{ matrix.java }})
+    needs: prepare
+    if: ${{ needs.prepare.outputs.matrix != '{"include":[]}' }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Set up Temurin JDK ${{ matrix.java }}
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+
+      - name: Build ${{ matrix.version }} (Fabric & NeoForge)
+        run: python3 tools/port.py build "${{ matrix.version }}" --loader both

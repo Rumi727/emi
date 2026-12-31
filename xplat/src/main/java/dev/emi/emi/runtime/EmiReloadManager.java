@@ -149,7 +149,7 @@ public class EmiReloadManager {
 					if (client.world == null) {
 						EmiReloadLog.warn("World is null");
 						break;
-					} else if (!ProxyRecipeManager.isAvailable()) {
+					} else if (client.world.getRecipeManager() == null) {
 						EmiReloadLog.warn("Recipe Manager is null");
 						break;
 					}
