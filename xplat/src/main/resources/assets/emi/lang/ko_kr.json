@@ -791,5 +791,6 @@
   "tag.item.fabric.shovels": "삽",
   "tag.item.fabric.hoes": "괭이",
   "tag.item.fabric.swords": "검",
-  "tag.item.fabric.shears": "가위"
+  "tag.item.fabric.shears": "가위",
+  "emi.message.vanilla_recipe_fallback": "[EMI] 바닐라 제작법 참고 데이터를 사용 중입니다. 누락되었거나 삭제된 제작법, 서버 전용 제작법 및 제한 사항은 실제 서버와 다를 수 있습니다."
 }

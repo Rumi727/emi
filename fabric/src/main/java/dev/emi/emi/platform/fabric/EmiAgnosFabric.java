@@ -78,9 +78,9 @@ public class EmiAgnosFabric extends EmiAgnos {
 		receivedRecipeMap = recipeMap;
 	}
 
-	private static PreparedRecipes getReceivedRecipeMap() {
-		PreparedRecipes map = receivedRecipeMap;
-		return map != null ? map : PreparedRecipes.EMPTY;
+	@Override
+	protected PreparedRecipes getServerRecipeMapAgnos() {
+		return receivedRecipeMap;
 	}
 
 	@Override
@@ -290,29 +290,29 @@ public class EmiAgnosFabric extends EmiAgnos {
     @Override
     protected <I extends RecipeInput, T extends Recipe<I>> Collection<RecipeEntry<T>> getAllRecipesOfTypeAgnos(RecipeManager recipeManager,
                                                                                      RecipeType<T> recipeType) {
-        return getReceivedRecipeMap().getAll(recipeType);
+        return getEffectiveRecipeMap().getAll(recipeType);
     }
 
     @Override
     protected <I extends RecipeInput, T extends Recipe<I>> Stream<RecipeEntry<T>> getAllMatchesRecipeAgnos(
             RecipeManager recipeManager, RecipeType<T> recipeType, I input, World world) {
-        return getReceivedRecipeMap().find(recipeType, input, world);
+        return getEffectiveRecipeMap().find(recipeType, input, world);
     }
 
     @Override
     protected <I extends RecipeInput, T extends Recipe<I>> Optional<RecipeEntry<T>> getFirstMatchRecipeAgnos(
             RecipeManager recipeManager, RecipeType<T> recipeType, I input, World world) {
-        return getReceivedRecipeMap().find(recipeType, input, world).findFirst();
+        return getEffectiveRecipeMap().find(recipeType, input, world).findFirst();
     }
 
     @Override
     protected Collection<RecipeEntry<?>> getAllRecipesAgnos(RecipeManager recipeManager) {
-        return getReceivedRecipeMap().recipes();
+        return getEffectiveRecipeMap().recipes();
     }
 
     @Override
     protected RecipeEntry<?> getRecipeAgnos(RecipeManager recipeManager, Identifier id) {
-        return getReceivedRecipeMap().get(RegistryKey.of(RegistryKeys.RECIPE, id));
+        return getEffectiveRecipeMap().get(RegistryKey.of(RegistryKeys.RECIPE, id));
     }
 
 }

@@ -17,8 +17,9 @@ import dev.emi.emi.registry.EmiTags;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.resource.language.I18n;
 import net.minecraft.fluid.Fluid;
+import net.minecraft.registry.Registries;
 import net.minecraft.registry.Registry;
-import net.minecraft.registry.RegistryKey;
+import net.minecraft.registry.RegistryKeys;
 import net.minecraft.registry.entry.RegistryEntry;
 import net.minecraft.registry.entry.RegistryEntryList.Named;
 import net.minecraft.registry.tag.TagKey;
@@ -52,25 +53,55 @@ public class EmiTagKey<T> {
 		return raw.id();
 	}
 
+	@SuppressWarnings("unchecked")
 	public Registry<T> registry() {
 		MinecraftClient client = MinecraftClient.getInstance();
-		return client.world.getRegistryManager().getOptional(raw.registryRef()).orElse(null);
+		if (client.world != null) {
+			Optional<? extends Registry<T>> current = client.world.getRegistryManager().getOptional(raw.registryRef());
+			if (current.isPresent()) {
+				return current.get();
+			}
+		}
+		// Some remote connections do not include static registries in their
+		// world-specific registry lookup. These registries are still built in.
+		if (raw.registryRef().equals(RegistryKeys.ITEM)) {
+			return (Registry<T>) Registries.ITEM;
+		}
+		if (raw.registryRef().equals(RegistryKeys.BLOCK)) {
+			return (Registry<T>) Registries.BLOCK;
+		}
+		if (raw.registryRef().equals(RegistryKeys.FLUID)) {
+			return (Registry<T>) Registries.FLUID;
+		}
+		return null;
 	}
 
 	public Stream<T> stream() {
 		Registry<T> registry = registry();
+		if (registry == null) {
+			return Stream.empty();
+		}
+		if (EmiClientRecipeFallback.isUsingFallback()) {
+			List<T> vanilla = VanillaRecipeTags.get(raw);
+			if (vanilla != null) {
+				return filterFluids(registry, vanilla.stream());
+			}
+		}
 		Optional<Named<T>> opt = registry.getOptional(raw);
 		if (opt.isEmpty()) {
-			return Stream.of();
-		} else {
-			if (registry == EmiPort.getFluidRegistry()) {
-				return opt.get().stream().filter(o -> {
-					Fluid f = (Fluid) o.value();
-					return f.isStill(f.getDefaultState());
-				}).map(RegistryEntry::value);
-			}
-			return opt.get().stream().map(RegistryEntry::value);
+			return Stream.empty();
 		}
+		return filterFluids(registry, opt.get().stream().map(RegistryEntry::value));
+	}
+
+	private Stream<T> filterFluids(Registry<T> registry, Stream<T> values) {
+		if (registry == EmiPort.getFluidRegistry()) {
+			return values.filter(item -> {
+				Fluid f = (Fluid) item;
+				return f.isStill(f.getDefaultState());
+			});
+		}
+		return values;
 	}
 
 	public List<T> getList() {
@@ -156,7 +187,11 @@ public class EmiTagKey<T> {
 	}
 
 	public static <T> Stream<EmiTagKey<T>> fromRegistry(Registry<T> registry) {
-		return registry.streamTagKeys().map(EmiTagKey::of);
+		Stream<EmiTagKey<T>> actual = registry.streamTagKeys().map(EmiTagKey::of);
+		if (EmiClientRecipeFallback.isUsingFallback()) {
+			return Stream.concat(actual, VanillaRecipeTags.keys(registry).map(EmiTagKey::of)).distinct();
+		}
+		return actual;
 	}
 
 	public static void reload() {

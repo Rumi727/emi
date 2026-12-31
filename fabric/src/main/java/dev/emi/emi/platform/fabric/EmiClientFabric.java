@@ -10,6 +10,7 @@ import dev.emi.emi.network.EmiNetwork;
 import dev.emi.emi.network.EmiPacket;
 import dev.emi.emi.network.PingS2CPacket;
 import dev.emi.emi.platform.EmiClient;
+import dev.emi.emi.runtime.EmiClientRecipeFallback;
 import dev.emi.emi.runtime.EmiReloadManager;
 
 import net.fabricmc.api.ClientModInitializer;
@@ -87,6 +88,7 @@ public class EmiClientFabric implements ClientModInitializer {
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
 			RECIPE_SYNC_BOUNDARY.onDisconnect();
 			EmiAgnosFabric.setReceivedRecipeMap(null);
+			EmiClientRecipeFallback.reset();
 		});
 	}
 

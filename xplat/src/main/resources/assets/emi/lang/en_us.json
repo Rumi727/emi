@@ -847,5 +847,6 @@
   "tag.item.fabric.shovels": "Shovels",
   "tag.item.fabric.hoes": "Hoes",
   "tag.item.fabric.swords": "Swords",
-  "tag.item.fabric.shears": "Shears"
+  "tag.item.fabric.shears": "Shears",
+  "emi.message.vanilla_recipe_fallback": "[EMI] Using vanilla recipe references; missing, deleted, or server-specific recipes and restrictions may differ."
 }

@@ -11,7 +11,9 @@ import dev.emi.emi.api.EmiRegistry;
 import dev.emi.emi.api.stack.EmiStack;
 import dev.emi.emi.api.stack.FluidEmiStack;
 import dev.emi.emi.registry.EmiPluginContainer;
+import dev.emi.emi.runtime.EmiClientRecipeFallback;
 import dev.emi.emi.runtime.EmiDrawContext;
+import org.jetbrains.annotations.Nullable;
 
 import net.minecraft.client.gui.tooltip.TooltipComponent;
 import net.minecraft.client.render.item.model.ItemModel;
@@ -20,6 +22,7 @@ import net.minecraft.enchantment.Enchantment;
 import net.minecraft.fluid.Fluid;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
+import net.minecraft.recipe.PreparedRecipes;
 import net.minecraft.recipe.Recipe;
 import net.minecraft.recipe.RecipeEntry;
 import net.minecraft.recipe.RecipeManager;
@@ -170,6 +173,21 @@ public abstract class EmiAgnos {
 	}
 
 	protected abstract boolean isEnchantableAgnos(ItemStack stack, Enchantment enchantment);
+
+    public static @Nullable PreparedRecipes getServerRecipeMap() {
+        return delegate.getServerRecipeMapAgnos();
+    }
+
+    protected abstract @Nullable PreparedRecipes getServerRecipeMapAgnos();
+
+    public static PreparedRecipes getEffectiveRecipeMap() {
+        PreparedRecipes fallback = EmiClientRecipeFallback.getFallbackMap();
+        if (fallback != null && !EmiClient.onServer) {
+            return fallback;
+        }
+        PreparedRecipes server = getServerRecipeMap();
+        return server != null ? server : PreparedRecipes.EMPTY;
+    }
 
     public static <I extends RecipeInput, T extends Recipe<I>> Collection<RecipeEntry<T>> getAllRecipesOfType(RecipeManager recipeManager, RecipeType<T> recipeType) {
         return delegate.getAllRecipesOfTypeAgnos(recipeManager, recipeType);

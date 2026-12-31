@@ -7,6 +7,7 @@ import dev.emi.emi.data.EmiData;
 import dev.emi.emi.network.EmiNetwork;
 import dev.emi.emi.platform.EmiClient;
 import dev.emi.emi.registry.EmiTags;
+import dev.emi.emi.runtime.EmiClientRecipeFallback;
 import dev.emi.emi.runtime.EmiDrawContext;
 import dev.emi.emi.runtime.EmiReloadManager;
 import dev.emi.emi.screen.ConfigScreen;
@@ -77,6 +78,7 @@ public class EmiClientNeoForge {
 
 	public static void playerLoggedOut(ClientPlayerNetworkEvent.LoggingOut event) {
 		SYNCED_RECIPES = null;
+		EmiClientRecipeFallback.reset();
 	}
 
 	public static void renderScreenForeground(ContainerScreenEvent.Render.Foreground event) {

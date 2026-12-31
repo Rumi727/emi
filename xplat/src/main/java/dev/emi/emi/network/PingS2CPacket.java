@@ -1,6 +1,6 @@
 package dev.emi.emi.network;
 
-import dev.emi.emi.platform.EmiClient;
+import dev.emi.emi.runtime.EmiClientRecipeFallback;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.network.PacketByteBuf;
 import net.minecraft.network.RegistryByteBuf;
@@ -20,7 +20,7 @@ public class PingS2CPacket implements EmiPacket {
 
 	@Override
 	public void apply(PlayerEntity player) {
-		EmiClient.onServer = true;
+		EmiClientRecipeFallback.onServerDetected();
 	}
 
 	@Override

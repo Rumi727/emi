@@ -347,38 +347,38 @@ public class EmiAgnosNeoForge extends EmiAgnos {
 //		return stack.isBookEnchantable(enchantedBook);
 	}
 
-    private static PreparedRecipes getSyncedRecipes() {
-        PreparedRecipes recipes = EmiClientNeoForge.SYNCED_RECIPES;
-        return recipes != null ? recipes : PreparedRecipes.EMPTY;
+    @Override
+    protected PreparedRecipes getServerRecipeMapAgnos() {
+        return EmiClientNeoForge.SYNCED_RECIPES;
     }
 
     @Override
     protected <I extends RecipeInput, T extends Recipe<I>> Collection<RecipeEntry<T>> getAllRecipesOfTypeAgnos(
             RecipeManager recipeManager,
             RecipeType<T> recipeType) {
-        return getSyncedRecipes().getAll(recipeType);
+        return getEffectiveRecipeMap().getAll(recipeType);
     }
 
     @Override
     protected <I extends RecipeInput, T extends Recipe<I>> Stream<RecipeEntry<T>> getAllMatchesRecipeAgnos(
             RecipeManager recipeManager, RecipeType<T> recipeType, I input, World world) {
-        return getSyncedRecipes().find(recipeType, input, world);
+        return getEffectiveRecipeMap().find(recipeType, input, world);
     }
 
     @Override
     protected <I extends RecipeInput, T extends Recipe<I>> Optional<RecipeEntry<T>> getFirstMatchRecipeAgnos(
             RecipeManager recipeManager, RecipeType<T> recipeType, I input, World world) {
-        return getSyncedRecipes().find(recipeType, input, world).findFirst();
+        return getEffectiveRecipeMap().find(recipeType, input, world).findFirst();
     }
 
     @Override
     protected Collection<RecipeEntry<?>> getAllRecipesAgnos(RecipeManager recipeManager) {
-        return getSyncedRecipes().recipes();
+        return getEffectiveRecipeMap().recipes();
     }
 
     @Override
     protected RecipeEntry<?> getRecipeAgnos(RecipeManager recipeManager, Identifier id) {
-        return getSyncedRecipes().get(RegistryKey.of(RegistryKeys.RECIPE, id));
+        return getEffectiveRecipeMap().get(RegistryKey.of(RegistryKeys.RECIPE, id));
     }
 
 }

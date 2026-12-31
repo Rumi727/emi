@@ -20,7 +20,7 @@ import net.minecraft.screen.slot.Slot;
 
 public class EmiClient {
 	public static final Map<Consumer<ItemUsageContext>, List<ItemConvertible>> HOE_ACTIONS = Maps.newHashMap();
-	public static boolean onServer = false;
+	public static volatile boolean onServer = false;
 
 	public static void init() {
 		EmiConfig.loadConfig();
