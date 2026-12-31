@@ -95,7 +95,7 @@ public class JemiStack<T> extends EmiStack {
 		MinecraftClient client = MinecraftClient.getInstance();
 		JemiTooltipBuilder builder = new JemiTooltipBuilder();
 		renderer.getTooltip(builder, ingredient, client.options.advancedItemTooltips ? TooltipType.ADVANCED : TooltipType.BASIC);
-		list.addAll(builder.tooltip);
+		list.addAll(builder.toClientComponents());
 
 		Identifier id = getId();
 		if (EmiConfig.appendModId && id != null) {

@@ -119,8 +119,34 @@ def tagQueryTest = tasks.register("tagQueryTest", JavaExec) {
 	mainClass.set("dev.emi.emi.search.TagQueryRegressionTest")
 }
 
+def jemiTooltipTestClassesDir = layout.buildDirectory.dir("classes/jemiTooltipTest")
+
+def compileJemiTooltipTest = tasks.register("compileJemiTooltipTest", JavaCompile) {
+	group = "verification"
+	description = "Compile isolated JEMI rich tooltip callback tests against production classes."
+	source = files(
+			fileTree("src/jemiTooltipTest/java"),
+			file("src/main/java/dev/emi/emi/jemi/impl/JemiRecipeSlotBuilder.java"),
+			file("src/main/java/dev/emi/emi/jemi/impl/JemiRecipeSlot.java"),
+			file("src/main/java/dev/emi/emi/jemi/impl/JemiTooltipBuilder.java"),
+			file("src/main/java/dev/emi/emi/jemi/widget/JemiSlotWidget.java")
+	)
+	classpath = files()
+	destinationDirectory.set(jemiTooltipTestClassesDir)
+	options.encoding = "UTF-8"
+	options.release = 21
+}
+
+def jemiTooltipTest = tasks.register("jemiTooltipTest", JavaExec) {
+	group = "verification"
+	description = "Execute isolated regression tests for production JEMI rich tooltip callback chaining."
+	dependsOn(compileJemiTooltipTest)
+	classpath = files(jemiTooltipTestClassesDir)
+	mainClass.set("dev.emi.emi.jemi.impl.JemiRichTooltipCallbackRegressionTest")
+}
+
 tasks.named("test").configure {
-	dependsOn(jemiDragDropTest, tagQueryTest)
+	dependsOn(jemiDragDropTest, tagQueryTest, jemiTooltipTest)
 }
 
 tasks.named("build").configure {

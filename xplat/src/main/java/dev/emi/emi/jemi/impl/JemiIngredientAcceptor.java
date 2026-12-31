@@ -65,8 +65,9 @@ public class JemiIngredientAcceptor implements IIngredientAcceptor<JemiIngredien
 				if (tooltipCallback != null) {
 					JemiRecipeSlot jsr = new JemiRecipeSlot(role, stack);
 					JemiTooltipBuilder builder = new JemiTooltipBuilder();
+					builder.addAll(base);
 					tooltipCallback.onRichTooltip(jsr, builder);
-					base.addAll(builder.texts);
+					base = builder.toLegacyToComponents();
 				}
 				for (int i = 0; i < 2 && i < base.size(); i++) {
 					Text t = base.get(i);
