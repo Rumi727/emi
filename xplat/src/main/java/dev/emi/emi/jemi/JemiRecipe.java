@@ -13,6 +13,7 @@ import dev.emi.emi.api.widget.Widget;
 import dev.emi.emi.api.widget.WidgetHolder;
 import dev.emi.emi.jemi.impl.JemiIngredientAcceptor;
 import dev.emi.emi.jemi.impl.JemiRecipeLayoutBuilder;
+import dev.emi.emi.jemi.impl.JemiRecipeSlotsView;
 import dev.emi.emi.jemi.impl.JemiRecipeSlot;
 import dev.emi.emi.jemi.impl.JemiRecipeSlotBuilder;
 import dev.emi.emi.jemi.impl.JemiTooltipBuilder;
@@ -47,6 +48,7 @@ public class JemiRecipe<T> implements EmiRecipe {
 	public EmiRecipeCategory recipeCategory;
 	public Identifier originalId, id;
 	public IRecipeCategory<T> category;
+	final JemiRecipeSlotsView transferSlots;
 	public T recipe;
 	public boolean allowTree = true;
 
@@ -63,6 +65,7 @@ public class JemiRecipe<T> implements EmiRecipe {
 		for (JemiRecipeSlotBuilder jrsb : builder.slots) {
 			jrsb.acceptor.coerceStacks(jrsb.richTooltipCallback, jrsb.renderers);
 		}
+		transferSlots = new JemiRecipeSlotsView(builder.slots.stream().map(JemiRecipeSlot::new).toList());
 		for (JemiIngredientAcceptor acceptor : builder.ingredients) {
 			EmiIngredient stack = acceptor.build();
 			if (acceptor.role == RecipeIngredientRole.INPUT) {

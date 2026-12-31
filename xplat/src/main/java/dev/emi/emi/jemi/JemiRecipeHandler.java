@@ -18,7 +18,7 @@ import dev.emi.emi.api.widget.Widget;
 import dev.emi.emi.jemi.impl.JemiRecipeLayoutBuilder;
 import dev.emi.emi.jemi.impl.JemiRecipeSlot;
 import dev.emi.emi.jemi.impl.JemiRecipeSlotsView;
-import dev.emi.emi.platform.EmiAgnos;
+import dev.emi.emi.EmiPort;
 import dev.emi.emi.runtime.EmiDrawContext;
 import dev.emi.emi.runtime.EmiLog;
 import dev.emi.emi.screen.EmiScreenManager;
@@ -33,24 +33,21 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.ingame.HandledScreen;
 import net.minecraft.recipe.RecipeEntry;
-import net.minecraft.recipe.RecipeManager;
+import net.minecraft.entity.player.PlayerInventory;
 import net.minecraft.screen.ScreenHandler;
 
 public class JemiRecipeHandler<T extends ScreenHandler, R> implements EmiRecipeHandler<T> {
-    private final IRecipeType<R> type;
-	//private IRecipeCategory<R> category;
+	private final IRecipeType<R> type;
+
+	private static boolean isUniversal(IRecipeType<?> type) {
+		return type == null || "jei:universal_recipe_transfer_handler".equals(String.valueOf(type.getUid()));
+	}
+
 	public IRecipeTransferHandler<T, R> handler;
 
 	public JemiRecipeHandler(IRecipeTransferHandler<T, R> handler) {
 		this.handler = handler;
 		type = handler.getRecipeType();
-		/*
-		if (type != null) {
-			List<IRecipeCategory<R>> categories = (List<IRecipeCategory<R>>) (Object) JemiPlugin.runtime.getRecipeManager().createRecipeCategoryLookup().includeHidden().limitTypes(List.of(type)).get().toList();
-			if (!categories.isEmpty()) {
-				category = categories.get(0);
-			}
-		}*/
 	}
 
 	@Override
@@ -60,12 +57,18 @@ public class JemiRecipeHandler<T extends ScreenHandler, R> implements EmiRecipeH
 
 	@Override
 	public EmiPlayerInventory getInventory(HandledScreen<T> screen) {
-		return new EmiPlayerInventory(List.of());
+		List<EmiStack> stacks = new java.util.ArrayList<>();
+		for (var slot : screen.getScreenHandler().slots) {
+			if (slot.inventory instanceof PlayerInventory && slot.hasStack()) {
+				stacks.add(EmiStack.of(slot.getStack()));
+			}
+		}
+		return new EmiPlayerInventory(stacks);
 	}
 
 	@Override
 	public boolean supportsRecipe(EmiRecipe recipe) {
-		return (type == null || getRawRecipe(recipe) != null) && recipe.supportsRecipeTree();
+		return (isUniversal(type) || getRawRecipe(recipe) != null) && recipe.supportsRecipeTree();
 	}
 
 	@Override
@@ -141,13 +144,10 @@ public class JemiRecipeHandler<T extends ScreenHandler, R> implements EmiRecipeH
 
 	public static <R> JemiRecipeSlotsView createSlotsView(EmiRecipe recipe, R rawRecipe, IRecipeType<R> type, List<Widget> widgets) {
 		JemiRecipeLayoutBuilder builder = null;
-		if (rawRecipe != null) {
-			/*
-			if (category != null) {
-				builder = new JemiRecipeLayoutBuilder();
-				category.setRecipe(builder, rawRecipe, JemiPlugin.runtime.getJeiHelpers().getFocusFactory().getEmptyFocusGroup());
-			}*/
-		} else if (type != null) {
+		if (recipe instanceof JemiRecipe jr && rawRecipe == jr.recipe && rawRecipe != null) {
+			return jr.transferSlots;
+		}
+		if (rawRecipe == null && !isUniversal(type)) {
 			return null;
 		}
 
@@ -179,14 +179,12 @@ public class JemiRecipeHandler<T extends ScreenHandler, R> implements EmiRecipeH
 						addIngredients(builder, slotWidgets, recipe.getInputs(), RecipeIngredientRole.INPUT);
 					}
 				} else {
-					if (ecr.canFit(1, 3)) {
-						addBlankIngredients(builder, slotWidgets, 1, RecipeIngredientRole.INPUT);
-						blankedSlots += 1;
-					} else if (ecr.canFit(3, 1) || (ecr.canFit(3, 2) && !ecr.canFit(2, 2))) {
-						addBlankIngredients(builder, slotWidgets, 3, RecipeIngredientRole.INPUT);
-						blankedSlots += 3;
-					}
-					addIngredients(builder, slotWidgets, recipe.getInputs().subList(0, Math.max(9, recipe.getInputs().size()) - blankedSlots), RecipeIngredientRole.INPUT);
+					// Match EmiCraftingRecipe.addWidgets, including short, unpadded input lists.
+					int offset = (ecr.canFit(1, 3) ? 1 : 0) + (ecr.canFit(3, 1) ? 3 : 0);
+					addBlankIngredients(builder, slotWidgets, offset, RecipeIngredientRole.INPUT);
+					int count = Math.min(recipe.getInputs().size(), 9 - offset);
+					addIngredients(builder, slotWidgets, recipe.getInputs().subList(0, count), RecipeIngredientRole.INPUT);
+					blankedSlots = offset;
 				}
 			} else {
 				addIngredients(builder, slotWidgets, recipe.getInputs(), RecipeIngredientRole.INPUT);
@@ -204,31 +202,13 @@ public class JemiRecipeHandler<T extends ScreenHandler, R> implements EmiRecipeH
 
 	@SuppressWarnings("unchecked")
 	private R getRawRecipe(EmiRecipe recipe) {
-		try {
-			MinecraftClient client = MinecraftClient.getInstance();
-			RecipeManager manager = client.world.getRecipeManager();
-			if (type != null && type.getRecipeClass() != null) {
-				if (recipe instanceof JemiRecipe jr && jr.recipe != null) {
-					if (type.getRecipeClass().isAssignableFrom(jr.recipe.getClass())) {
-						return type.getRecipeClass().cast(jr.recipe);
-					}
-				}
-				if (manager != null) {
-					RecipeEntry<?> entry = EmiAgnos.getRecipe(manager, recipe.getId()); // TODO
-					if (entry != null) {
-						if (type.getRecipeClass().isAssignableFrom(entry.getClass())) {
-							return type.getRecipeClass().cast(entry);
-						}
-					}
-				}
-			}
-			if (manager != null) {
-                RecipeEntry<?> entry = EmiAgnos.getRecipe(manager, recipe.getId()); // TODO
-                if (entry != null) {
-					return (R) entry;
-				}
-			}
-		} catch (Exception e) {
+		if (recipe instanceof JemiRecipe jr && jr.recipe != null
+				&& (type == null || type.getRecipeClass() == null || type.getRecipeClass().isInstance(jr.recipe))) {
+			return (R) jr.recipe;
+		}
+		RecipeEntry<?> entry = EmiPort.getRecipe(recipe.getId());
+		if (entry != null && (type == null || type.getRecipeClass() == null || type.getRecipeClass().isInstance(entry))) {
+			return (R) entry;
 		}
 		return null;
 	}

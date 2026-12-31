@@ -408,7 +408,7 @@ public class JemiPlugin implements IModPlugin, EmiPlugin {
 	}
 
 	private static EmiRecipeHandler<?> getRecipeHandler(ScreenHandler handler, EmiRecipe recipe) {
-		IRecipeCategory<?> category = CATEGORY_MAP.getOrDefault(recipe.getCategory(), null);
+		IRecipeCategory<?> category = recipe instanceof JemiRecipe<?> jr ? jr.category : CATEGORY_MAP.get(recipe.getCategory());
 		if (category != null) {
 			return runtime.getRecipeTransferManager().getRecipeTransferHandler(handler, category).map(JemiRecipeHandler::new).orElse(null);
 		}
