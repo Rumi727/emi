@@ -504,7 +504,7 @@ public class RecipeScreen extends Screen {
 						stack = new EmiFavorite(stack, slot.getRecipe());
 					}
 					EmiScreenManager.pressedStack = stack;
-					EmiScreenManager.draggedStack = stack;
+					EmiScreenManager.startDrag(stack, this);
 					pressedSlot = null;
 				}
 			}
@@ -589,6 +589,7 @@ public class RecipeScreen extends Screen {
 
 	@Override
 	public void close() {
+		EmiScreenManager.onScreenRemoved(this);
 		EmiHistory.popUntil(s -> !(s instanceof RecipeScreen), old);
 	}
 

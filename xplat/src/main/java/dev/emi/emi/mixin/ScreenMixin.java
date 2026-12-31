@@ -26,4 +26,9 @@ public class ScreenMixin {
 			EmiScreenManager.addWidgets(hs);
 		}
 	}
+
+	@Inject(at = @At("HEAD"), method = "removed()V")
+	private void removed(CallbackInfo info) {
+		EmiScreenManager.onScreenRemoved((Screen) (Object) this);
+	}
 }

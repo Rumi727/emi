@@ -14,6 +14,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import dev.emi.emi.platform.EmiClient;
 import dev.emi.emi.runtime.EmiLog;
 import dev.emi.emi.runtime.EmiReloadManager;
+import dev.emi.emi.screen.EmiScreenManager;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.world.ClientWorld;
 
@@ -35,8 +36,15 @@ public class MinecraftClientMixin {
 		}
 	}
 
+	@Inject(at = @At("TAIL"), method = "tick()V")
+	private void pfemi$dragScreenCheckTick(CallbackInfo info) {
+		MinecraftClient client = MinecraftClient.getInstance();
+		EmiScreenManager.checkActiveScreen(client.currentScreen);
+	}
+
 	@Inject(at = @At("HEAD"), method = "disconnect(Lnet/minecraft/client/gui/screen/Screen;ZZ)V")
 	private void disconnect(CallbackInfo info) {
+		EmiScreenManager.clearDraggedStack();
 		EmiLog.info("Disconnecting from server, EMI data cleared");
 		EmiReloadManager.clear();
 		EmiClient.onServer = false;

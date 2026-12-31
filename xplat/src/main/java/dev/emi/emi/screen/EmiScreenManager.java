@@ -1,5 +1,6 @@
 package dev.emi.emi.screen;
 
+import java.lang.ref.WeakReference;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Function;
@@ -113,6 +114,7 @@ public class EmiScreenManager {
 	// The stack that was clicked on, for determining when a drag properly starts
 	public static EmiIngredient pressedStack = EmiStack.EMPTY;
 	public static EmiIngredient draggedStack = EmiStack.EMPTY;
+	private static WeakReference<Screen> draggedScreen = new WeakReference<>(null);
 	// Prevent users from clicking on the wrong thing as their index changes under
 	// them
 	private static EmiStackInteraction lastHoveredCraftable = null;
@@ -130,6 +132,42 @@ public class EmiScreenManager {
 	public static SizedButtonWidget tree = new SizedButtonWidget(0, 0, 20, 20, 184, 0,
 			() -> true, (w) -> EmiApi.viewRecipeTree(),
 			List.of(EmiPort.translatable("tooltip.emi.recipe_tree")));
+
+	public static void startDrag(EmiIngredient stack, Screen screen) {
+		if (!draggedStack.isEmpty()) {
+			EmiDragDropHandlers.endDrag();
+		}
+		draggedStack = stack == null ? EmiStack.EMPTY : stack;
+		draggedScreen = new WeakReference<>(draggedStack.isEmpty() ? null : screen);
+	}
+
+	public static void clearDraggedStack() {
+		pressedStack = EmiStack.EMPTY;
+		draggedStack = EmiStack.EMPTY;
+		draggedScreen = new WeakReference<>(null);
+		EmiDragDropHandlers.endDrag();
+	}
+
+	public static void onScreenRemoved(Screen screen) {
+		if (screen == null) {
+			return;
+		}
+		Screen active = draggedScreen.get();
+		if (active == screen || !draggedStack.isEmpty() || !pressedStack.isEmpty()) {
+			clearDraggedStack();
+		} else {
+			EmiDragDropHandlers.endDrag();
+		}
+	}
+
+	public static void checkActiveScreen(Screen currentScreen) {
+		Screen active = draggedScreen.get();
+		if (active != null && active != currentScreen) {
+			clearDraggedStack();
+		} else if (currentScreen == null && !draggedStack.isEmpty()) {
+			clearDraggedStack();
+		}
+	}
 
 	public static boolean isDisabled() {
 		return !EmiReloadManager.isLoaded() || !EmiConfig.enabled;
@@ -617,9 +655,11 @@ public class EmiScreenManager {
 		recalculate();
 		EmiScreenBase base = EmiScreenBase.getCurrent();
 		if (base.isEmpty()) {
+			checkActiveScreen(null);
 			EmiProfiler.pop();
 			return;
 		}
+		checkActiveScreen(base.screen());
 		boolean visible = !isDisabled();
 		emi.visible = EmiConfig.emiConfigButtonVisibility.resolve(visible);
 		tree.visible = EmiConfig.recipeTreeButtonVisibility.resolve(visible);
@@ -628,6 +668,9 @@ public class EmiScreenManager {
 		}
 		renderWidgets(context, mouseX, mouseY, delta, base);
 		if (isDisabled()) {
+			if (!draggedStack.isEmpty()) {
+				clearDraggedStack();
+			}
 			int screenHeight = base.screen().height;
 			if (!EmiReloadManager.isLoaded()) {
 				int reloadInfoX = getDebugTextX();
@@ -674,8 +717,11 @@ public class EmiScreenManager {
 	public static void drawForeground(EmiDrawContext context, int mouseX, int mouseY, float delta) {
 		EmiScreenBase base = EmiScreenBase.getCurrent();
 		if (!base.isEmpty() && !isDisabled()) {
+			checkActiveScreen(base.screen());
 			renderDraggedStack(context, mouseX, mouseY, delta, base);
 			renderCurrentTooltip(context, mouseX, mouseY, delta, base);
+		} else if (!draggedStack.isEmpty()) {
+			clearDraggedStack();
 		}
 	}
 
@@ -714,6 +760,9 @@ public class EmiScreenManager {
 
 	private static void renderDraggedStack(EmiDrawContext context, int mouseX, int mouseY, float delta, EmiScreenBase base) {
 		if (!draggedStack.isEmpty()) {
+			if (draggedScreen.get() == null) {
+				draggedScreen = new WeakReference<>(base.screen());
+			}
 			SidebarPanel panel = getHoveredPanel(mouseX, mouseY);
 			if (panel != null) {
 				ScreenSpace space = panel.getHoveredSpace(mouseX, mouseY);
@@ -909,6 +958,7 @@ public class EmiScreenManager {
 	}
 
 	public static void addWidgets(Screen screen) {
+		checkActiveScreen(screen);
 		EmiScreenBase base = EmiScreenBase.getCurrent();
 		if (base.isEmpty()) {
 			return;
@@ -1008,6 +1058,9 @@ public class EmiScreenManager {
 			return false;
 		}
 		recalculate();
+		if (!draggedStack.isEmpty()) {
+			clearDraggedStack();
+		}
 		EmiIngredient ingredient = getHoveredStack((int) click.x(), (int) click.y(), !isClickClicky(click.button())).getStack();
 		pressedStack = ingredient;
 		if (!ingredient.isEmpty()) {
@@ -1027,6 +1080,7 @@ public class EmiScreenManager {
 	public static boolean mouseReleased(Click click) {
 		EmiScreenBase base = EmiScreenBase.getCurrent();
 		if (base.isEmpty()) {
+			clearDraggedStack();
 			return false;
 		}
 		try {
@@ -1083,8 +1137,7 @@ public class EmiScreenManager {
 			}
 			return false;
 		} finally {
-			pressedStack = EmiStack.EMPTY;
-			draggedStack = EmiStack.EMPTY;
+			clearDraggedStack();
 		}
 	}
 
@@ -1105,7 +1158,7 @@ public class EmiScreenManager {
 			recalculate();
 			EmiStackInteraction hovered = getHoveredStack((int) click.x(), (int) click.y(), !isClickClicky(click.button()));
 			if (hovered.getStack() != pressedStack && !(pressedStack instanceof EmiFavorite.Synthetic)) {
-				draggedStack = pressedStack;
+				startDrag(pressedStack, base.screen());
 			}
 		}
 		return false;
