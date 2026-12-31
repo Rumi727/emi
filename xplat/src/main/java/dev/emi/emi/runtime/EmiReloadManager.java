@@ -4,9 +4,12 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.function.Consumer;
 
+import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
 import com.google.common.collect.Lists;
 
 import dev.emi.emi.EmiPort;
+import dev.emi.emi.VanillaPlugin;
 import dev.emi.emi.api.EmiInitRegistry;
 import dev.emi.emi.api.EmiRegistry;
 import dev.emi.emi.api.recipe.EmiRecipe;
@@ -29,8 +32,6 @@ import dev.emi.emi.registry.EmiTags;
 import dev.emi.emi.screen.EmiScreenBase;
 import dev.emi.emi.screen.EmiScreenManager;
 import dev.emi.emi.search.EmiSearch;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.text.Text;
 
 public class EmiReloadManager {
 	private static int loadedResourcesMask = 0;
@@ -38,32 +39,32 @@ public class EmiReloadManager {
 	// 0 - empty, 1 - reloading, 2 - loaded, -1 - error
 	private static volatile int status = 0;
 	private static Thread thread;
-	public static volatile Text reloadStep = EmiPort.literal("");
+	public static volatile Component reloadStep = EmiPort.literal("");
 	public static volatile long reloadWorry = Long.MAX_VALUE;
 
 	static {
 		EmiMixinTransformation.preach();
 	}
 
-	public static void reloadTags() {
+	public static synchronized void reloadTags() {
 		loadedResourcesMask |= 1;
-		if (loadedResourcesMask == 3) {
-			EmiLog.info("Recipes synchronized, reloading EMI");
-			loadedResourcesMask = 0;
-			reload();
-		} else {
-			EmiLog.info("Recipes synchronized, waiting for tags to reload EMI...");
-		}
-	}
-
-	public static void reloadRecipes() {
-		loadedResourcesMask |= 2;
 		if (loadedResourcesMask == 3) {
 			EmiLog.info("Tags synchronized, reloading EMI");
 			loadedResourcesMask = 0;
 			reload();
 		} else {
 			EmiLog.info("Tags synchronized, waiting for recipes to reload EMI...");
+		}
+	}
+
+	public static synchronized void reloadRecipes() {
+		loadedResourcesMask |= 2;
+		if (loadedResourcesMask == 3) {
+			EmiLog.info("Recipes synchronized, reloading EMI");
+			loadedResourcesMask = 0;
+			reload();
+		} else {
+			EmiLog.info("Recipes synchronized, waiting for tags to reload EMI...");
 		}
 	}
 
@@ -98,11 +99,11 @@ public class EmiReloadManager {
 		}
 	}
 
-	public static void step(Text text) {
+	public static void step(Component text) {
 		step(text, 5_000);
 	}
 
-	public static void step(Text text, long worry) {
+	public static void step(Component text, long worry) {
 		EmiLog.info(text.getString());
 		reloadStep = text;
 		reloadWorry = System.currentTimeMillis() + worry;
@@ -143,19 +144,25 @@ public class EmiReloadManager {
 					EmiScreenBase.clearScreenBoundsProviders();
 					if (clear) {
 						clear = false;
+						status = 0;
 						continue;
 					}
-					MinecraftClient client = MinecraftClient.getInstance();
-					if (client.world == null) {
-						EmiReloadLog.warn("World is null");
-						break;
-					} else if (!ProxyRecipeManager.isAvailable()) {
-						EmiReloadLog.warn("Recipe Manager is null");
+					Minecraft client = Minecraft.getInstance();
+					if (client.level == null || EmiPort.getRecipeMap() == null) {
+						// A connection may have closed between synchronization and reload.
+						// Leave the browser empty instead of reporting a false failure.
+						status = 0;
 						break;
 					}
-					List<EmiPluginContainer> plugins = Lists.newArrayList();
-					plugins.addAll(EmiAgnos.getPlugins().stream()
-						.sorted((a, b) -> Integer.compare(entrypointPriority(a), entrypointPriority(b))).toList());
+					List<EmiPluginContainer> plugins = Lists.newArrayList(EmiAgnos.getPlugins());
+					// NeoForge/Forge discover annotated plugins through mod-file scans.
+					// If their scan misses EMI's own class, do not lose vanilla recipes;
+					// never register a duplicate instance.
+					if (plugins.stream().noneMatch(c -> c.plugin() instanceof VanillaPlugin)) {
+						EmiLog.warn("Vanilla EMI plugin missing from loader discovery; using built-in fallback");
+						plugins.add(new EmiPluginContainer(new VanillaPlugin(), "emi"));
+					}
+					plugins.sort((a, b) -> Integer.compare(entrypointPriority(a), entrypointPriority(b)));
 					
 					if (EmiAgnos.isModLoaded("jei")) {
 						plugins.add(new EmiPluginContainer(new JemiPlugin(), "jemi"));

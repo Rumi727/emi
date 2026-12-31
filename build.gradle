@@ -1,20 +1,52 @@
 plugins {
-	id "architectury-plugin" version "3.4-SNAPSHOT"
-	id "dev.architectury.loom" version "1.7-SNAPSHOT" apply false
+	id "architectury-plugin" version "3.5-SNAPSHOT"
+	id "dev.architectury.loom-no-remap" version "1.17-SNAPSHOT" apply false
 }
 
+apply from: rootProject.file('target.gradle')
+
+loadMcTarget(findProperty('default_mc_target'), [
+		'minecraft_version',
+		'fabric_loader_version',
+		'fabric_api_version',
+		'fabric_api_min_version',
+		'neoforge_version',
+		'neoforge_version_range',
+		'neoforge_minecraft_range',
+		'jei_version',
+		'modmenu_version',
+		'pack_format'
+])
+
 architectury {
-	minecraft = rootProject.minecraft_version
+	minecraft = rootProject.ext.minecraft_version
 }
 
 import org.objectweb.asm.ClassReader
 import org.objectweb.asm.ClassWriter
 import org.objectweb.asm.tree.ClassNode
 
+static def getGitCommitHash() {
+	try {
+		def process = new ProcessBuilder('git', 'rev-parse', '--short', 'HEAD')
+				.start()
+		process.waitForOrKill(5000)
+		if (process.exitValue() == 0) {
+			return process.inputStream.text.trim()
+		} else {
+			return "SNAPSHOT"
+		}
+	} catch (ignored) {
+		return "SNAPSHOT"
+	}
+}
+
 allprojects {
 	apply plugin: "java"
 	apply plugin: "architectury-plugin"
 	apply plugin: "maven-publish"
+
+	layout.buildDirectory.set(file("build/${rootProject.ext.mcTarget}"))
 
 	architectury {
 		compileOnly()
@@ -23,10 +55,10 @@ allprojects {
 	base.archivesName = rootProject.archives_base_name
 	ext.mavenVersion = "${rootProject.mod_version}"
 	if (System.getenv("RELEASE") == null) {
-		ext.mavenVersion += "-SNAPSHOT"
+		ext.mavenVersion += "-" + getGitCommitHash()
 	}
-	ext.mavenVersion += "+${rootProject.minecraft_version}"
-	version = "${project.ext.mavenVersion}+${project.name}"
+	ext.mavenVersion += "+${rootProject.ext.minecraft_version}"
+	version = "${project.ext.mavenVersion}-${project.name}"
 	group = rootProject.maven_group
 
 	repositories {
@@ -37,41 +69,58 @@ allprojects {
 
 	tasks.withType(JavaCompile).configureEach({
 		options.encoding = "UTF-8"
-		options.release = 21
+		options.release = 25
 	})
 
 	java {
 		withSourcesJar()
 	}
+	tasks.withType(Jar).configureEach {
+		duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+		from(rootProject.file('LICENSE')) {
+			into('')
+		}
+	}
+}
 
+def xplatCompileJava = project(':xplat').tasks.named('compileJava', JavaCompile)
+
+configure(subprojects.findAll { it.name in ['fabric', 'neoforge'] }) {
 	def synthMixinDir = layout.buildDirectory.dir("generated-class")
+	def platformCompileJava = tasks.named('compileJava', JavaCompile)
 
-	tasks.register('generateClassLists') {
-		inputs.files(sourceSets.main.output.classesDirs)
+	def generateClassLists = tasks.register('generateClassLists') {
+		dependsOn(xplatCompileJava, platformCompileJava)
+		def classDirs = objects.fileCollection().from(
+				xplatCompileJava.flatMap { it.destinationDirectory },
+				platformCompileJava.flatMap { it.destinationDirectory }
+		)
+		inputs.files(classDirs).withPathSensitivity(PathSensitivity.RELATIVE)
 		outputs.dir(synthMixinDir)
 
 		doLast {
 			def outputFile = new File(synthMixinDir.get().asFile, "dev/emi/emi/mixin/GlobalMixin.class")
 			outputFile.parentFile.mkdirs()
-			
-			def classNames = []
-			def classCount = 0
 
-			(project(":xplat").sourceSets.main.output.classesDirs + sourceSets.main.output.classesDirs).each { dir ->
+			def classNames = new TreeSet<String>()
+
+			classDirs.files.each { dir ->
 				if (dir.exists()) {
 					dir.eachFileRecurse(groovy.io.FileType.FILES) { file ->
-						def p = file.path.toLowerCase()
-						if (file.name.endsWith('.class') && !p.contains("mixin") && !p.contains('emiconfig$')) {
-							def relativePath = dir.toPath().relativize(file.toPath()).toString()
-							
-							def className = relativePath.replace('.class', '').replace(File.separator, '.')
-							
-							classNames += className
-							classCount++
+						if (file.name.endsWith('.class')) {
+							def relativePath = dir.toPath().relativize(file.toPath()).toString().replace(File.separator, '/')
+							def lowerRelative = relativePath.toLowerCase(Locale.ROOT)
+							if (!lowerRelative.contains("mixin") && !lowerRelative.contains('emiconfig$')) {
+								def className = relativePath.substring(0, relativePath.length() - '.class'.length()).replace('/', '.')
+								classNames.add(className)
+							}
 						}
 					}
 				}
 			}
+
+			def sortedClassNames = classNames.toList()
+			def classCount = sortedClassNames.size()
 
 			def parseHex = { hex ->
 				return hex.split().collect { j ->
@@ -82,7 +131,7 @@ allprojects {
 				return [(num >> 8), (num & 0xff)]
 			}
 
-			def binary = [0xca, 0xfe, 0xba, 0xbe, 0x00, 0x00, 0x00, 0x34];
+			def binary = [0xca, 0xfe, 0xba, 0xbe, 0x00, 0x00, 0x00, 0x34]
 			binary += u2(0x0b + classCount)
 			binary += parseHex("""
 				01 00 1d
@@ -111,9 +160,10 @@ allprojects {
 					41 6e 6e 6f 74 61 74 69 6f 6e 73
 			""")
 			for (int i = 0; i < classCount; i++) {
+				def bytes = sortedClassNames[i].getBytes(java.nio.charset.StandardCharsets.UTF_8)
 				binary += parseHex("01")
-				binary += u2(classNames[i].length())
-				binary.addAll(classNames[i].getBytes())
+				binary += u2(bytes.length)
+				binary.addAll(bytes)
 			}
 			binary += parseHex("""
 				06 01 00 02 00 04
@@ -130,9 +180,9 @@ allprojects {
 			for (int i = 0; i < classCount; i++) {
 				binary += parseHex("73") + u2(0x0b + i)
 			}
-			
-			ClassReader reader = new ClassReader(binary as byte[]);
-			ClassWriter writer = new ClassWriter(reader, 0);
+
+			ClassReader reader = new ClassReader(binary as byte[])
+			ClassWriter writer = new ClassWriter(reader, 0)
 
 			reader.accept(writer, 0)
 
@@ -140,11 +190,33 @@ allprojects {
 		}
 	}
 
-	if (!project.name.contains("xplat")) {
-		sourceSets {
-			main {
-				output.dir(synthMixinDir, builtBy: generateClassLists)
-			}
-		}
+	// Shipped as a resource so dev runs that only pick up classes and resources dirs still see it
+	tasks.named('processResources') {
+		from(generateClassLists)
 	}
 }
+
+// Task.project must not be used by actions at execution time (Gradle 9+).
+tasks.register('printPortTarget') {
+	group = 'verification'
+	description = 'Print the Minecraft and loader dependencies selected for the 26.x build.'
+	inputs.property('portTarget', rootProject.ext.mcTarget)
+	inputs.property('modVersion', rootProject.mod_version)
+	inputs.property('minecraftVersion', rootProject.ext.minecraft_version)
+	inputs.property('fabricLoaderVersion', rootProject.ext.fabric_loader_version)
+	inputs.property('fabricApiVersion', rootProject.ext.fabric_api_version)
+	inputs.property('neoForgeVersion', rootProject.ext.neoforge_version)
+	inputs.property('packFormat', rootProject.ext.pack_format)
+	doLast {
+		def targets = inputs.properties
+		println "EMI 26.x port target: ${targets['portTarget']}"
+		println "  Mod Version:   ${targets['modVersion']}"
+		println "  Minecraft:     ${targets['minecraftVersion']}"
+		println "  Fabric Loader: ${targets['fabricLoaderVersion']}"
+		println "  Fabric API:    ${targets['fabricApiVersion']}"
+		println "  NeoForge:      ${targets['neoForgeVersion']}"
+		println "  Pack Format:   ${targets['packFormat']}"
+		println "  Java:          ${JavaVersion.current()} (Java 25 required)"
+	}
+}
+

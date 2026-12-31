@@ -2,16 +2,15 @@ package dev.emi.emi.api.stack;
 
 import java.util.Arrays;
 import java.util.List;
-
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent;
+import net.minecraft.tags.TagKey;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.crafting.Ingredient;
 import dev.emi.emi.api.render.EmiRenderable;
 import dev.emi.emi.registry.EmiTags;
 import dev.emi.emi.runtime.EmiTagKey;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.tooltip.TooltipComponent;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.recipe.Ingredient;
-import net.minecraft.registry.tag.TagKey;
 
 public interface EmiIngredient extends EmiRenderable {
 	public static final int RENDER_ICON = 1;
@@ -45,13 +44,13 @@ public interface EmiIngredient extends EmiRenderable {
 	EmiIngredient setChance(float chance);
 
 	@Override
-	default void render(DrawContext draw, int x, int y, float delta) {
+	default void render(GuiGraphicsExtractor draw, int x, int y, float delta) {
 		render(draw, x, y, delta, -1);
 	}
 
-	void render(DrawContext draw, int x, int y, float delta, int flags);
+	void render(GuiGraphicsExtractor draw, int x, int y, float delta, int flags);
 
-	List<TooltipComponent> getTooltip();
+	List<ClientTooltipComponent> getTooltip();
 
 	public static boolean areEqual(EmiIngredient a, EmiIngredient b) {
 		List<EmiStack> as = a.getEmiStacks();
@@ -79,7 +78,8 @@ public interface EmiIngredient extends EmiRenderable {
 		if (ingredient == null || ingredient.isEmpty()) {
 			return EmiStack.EMPTY;
 		}
-		ItemStack[] stacks = ingredient.getMatchingStacks();
+		// Retain holder-provided components (including tier-specific jetpack IDs).
+		ItemStack[] stacks = ingredient.items().map(ItemStack::new).toArray(ItemStack[]::new);
 		int amount = 1;
 		if (stacks.length != 0) {
 			amount = stacks[0].getCount();
@@ -90,14 +90,28 @@ public interface EmiIngredient extends EmiRenderable {
 				}
 			}
 		}
-		return of(ingredient, amount);
+		return fromItemStacks(stacks, amount);
 	}
 
 	public static EmiIngredient of(Ingredient ingredient, long amount) {
 		if (ingredient == null || ingredient.isEmpty()) {
 			return EmiStack.EMPTY;
 		}
-		return EmiTags.getIngredient(Item.class, Arrays.stream(ingredient.getMatchingStacks()).map(EmiStack::of).toList(), amount);
+		return fromItemStacks(ingredient.items().map(ItemStack::new).toArray(ItemStack[]::new), amount);
+	}
+
+	private static EmiIngredient fromItemStacks(ItemStack[] stacks, long amount) {
+		List<EmiStack> alternatives = Arrays.stream(stacks)
+			.map(EmiStack::of)
+			.filter(stack -> !stack.isEmpty())
+			.toList();
+		// Tags cannot preserve per-stack components. Avoid collapsing distinct
+		// ingredient tiers into the same item ID when alternatives carry data.
+		if (alternatives.size() > 1 && alternatives.stream()
+				.anyMatch(stack -> !stack.getComponentChanges().isEmpty())) {
+			return new ListEmiIngredient(alternatives, amount);
+		}
+		return EmiTags.getIngredient(Item.class, alternatives, amount);
 	}
 
 	public static EmiIngredient of(List<? extends EmiIngredient> list) {

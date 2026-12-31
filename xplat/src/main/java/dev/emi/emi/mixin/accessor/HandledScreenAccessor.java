@@ -1,30 +1,31 @@
 package dev.emi.emi.mixin.accessor;
 
+import net.minecraft.client.gui.components.inventory.SlotWidget;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
 import org.spongepowered.asm.mixin.gen.Invoker;
 
-import net.minecraft.client.gui.screen.ingame.HandledScreen;
-import net.minecraft.screen.slot.Slot;
-
-@Mixin(HandledScreen.class)
+@Mixin(AbstractContainerScreen.class)
 public interface HandledScreenAccessor {
-	
-	@Accessor("focusedSlot")
-	Slot getFocusedSlot();
 
-	@Accessor("x")
+	@Invoker("getHoveredSlot")
+	@Nullable
+	SlotWidget emi$getHoveredSlot();
+
+	@Accessor("leftPos")
 	int getX();
 
-	@Accessor("y")
+	@Accessor("topPos")
 	int getY();
 
-	@Accessor("backgroundWidth")
+	@Accessor("topPos")
+	void setY(int y);
+
+	@Accessor("imageWidth")
 	int getBackgroundWidth();
 
-	@Accessor("backgroundHeight")
+	@Accessor("imageHeight")
 	int getBackgroundHeight();
-
-	@Invoker("getSlotAt")
-	Slot invokeGetSlotAt(double x, double y);
 }

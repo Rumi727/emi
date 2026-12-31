@@ -1,27 +1,8 @@
 import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
-import net.fabricmc.loom.task.RemapJarTask
-import net.fabricmc.loom.task.RemapSourcesJarTask
-
-buildscript {
-	repositories {
-		mavenCentral()
-		gradlePluginPortal()
-	}
-	dependencies {
-		classpath 'com.modrinth.minotaur:Minotaur:2.4.3'
-		classpath 'gradle.plugin.com.matthewprenger:CurseGradle:1.4.0'
-	}
-}
 
 plugins {
-	id "dev.architectury.loom"
-	id "com.github.johnrengelman.shadow" version "7.1.2"
-}
-if (System.getenv("MODRINTH_TOKEN")) {
-	apply plugin: "com.modrinth.minotaur"
-}
-if (System.getenv("CURSEFORGE_TOKEN")) {
-	apply plugin: "com.matthewprenger.cursegradle"
+	id "dev.architectury.loom-no-remap"
+	id "com.gradleup.shadow" version "9.4.1"
 }
 evaluationDependsOn ':xplat'
 
@@ -53,29 +34,46 @@ repositories {
 	maven {
 		url = "https://maven.terraformersmc.com/"
 	}
+	exclusiveContent {
+		forRepository {
+			maven {
+				name = "Modrinth"
+				url = "https://api.modrinth.com/maven"
+			}
+		}
+		filter {
+			includeGroup "maven.modrinth"
+		}
+	}
 }
 
 dependencies {
-	minecraft "com.mojang:minecraft:${rootProject.minecraft_version}"
-	mappings "net.fabricmc:yarn:${rootProject.yarn_mappings}:v2"
+	minecraft "com.mojang:minecraft:${rootProject.ext.minecraft_version}"
 
-	modImplementation "net.fabricmc:fabric-loader:${rootProject.fabric_loader_version}"
-	modApi "net.fabricmc.fabric-api:fabric-api:${rootProject.fabric_api_version}"
+	implementation "net.fabricmc:fabric-loader:${rootProject.ext.fabric_loader_version}"
+	api "net.fabricmc.fabric-api:fabric-api:${rootProject.ext.fabric_api_version}"
 
-	common(project(path: ":xplat", configuration: "namedElements")) { transitive false }
-	shadowCommon(project(path: ":xplat", configuration: "transformProductionFabric")) { transitive false }
+	common(project(path: ":xplat")) { transitive = false }
+	shadowCommon(project(path: ":xplat", configuration: "transformProductionFabric")) { transitive = false }
 
-	modCompileOnly("mezz.jei:${rootProject.jei_version}") {
+	compileOnly("mezz.jei:${rootProject.ext.jei_version}") {
 		transitive = false
 	}
-	modCompileOnly "com.terraformersmc:modmenu:6.1.0-rc.4"
+	compileOnly "com.terraformersmc:modmenu:${rootProject.ext.modmenu_version}"
+	// Optional JEI integration is compiled against the selected Minecraft target.
 }
 
 processResources {
-	inputs.property "version", project.version
+	def expandProps = [
+		version               : project.version,
+		minecraft_version     : rootProject.ext.minecraft_version,
+		fabric_loader_version : rootProject.ext.fabric_loader_version,
+		fabric_api_min_version: rootProject.ext.fabric_api_min_version
+	]
+	inputs.properties(expandProps)
 
 	filesMatching("fabric.mod.json") {
-		expand "version": project.version
+		expand(expandProps)
 	}
 }
 
@@ -85,35 +83,33 @@ shadowJar.configure { ShadowJar jar ->
 	jar.exclude "architectury.common.json"
 
 	jar.configurations = [project.configurations.shadowCommon]
-	jar.archiveClassifier = "dev-shadow"
+	jar.archiveClassifier = ""
 }
 
-def remapJar = tasks.named('remapJar', RemapJarTask)
-
-remapJar.configure { RemapJarTask jar ->
-	dependsOn shadowJar
-	jar.inputFile.convention(shadowJar.flatMap {it.archiveFile })
-	jar.injectAccessWidener = true
+tasks.named('jar', Jar).configure {
+	archiveClassifier = "dev"
 }
 
-tasks.named('sourcesJar', Jar).configure { Jar jar ->
+def sourcesJar = tasks.named('sourcesJar', Jar)
+
+sourcesJar.configure { Jar jar ->
 	def commonSources = project(":xplat").tasks.named("sourcesJar", Jar)
 	dependsOn commonSources
-	jar.from zipTree(commonSources.flatMap { it.archiveFile })
+	jar.from zipTree(commonSources.get().archiveFile)
 }
 
 def filteredSourcesJar = tasks.register('filteredSourcesJar', Jar, {
 	archiveClassifier = 'filtered-sources'
-	def remapSourcesJar = tasks.named('remapSourcesJar', RemapSourcesJarTask)
-	dependsOn remapSourcesJar
-	from zipTree(remapSourcesJar.flatMap { it.archiveFile })
+	dependsOn sourcesJar
+	from(zipTree(sourcesJar.flatMap { it.archiveFile }))
 	exclude 'dev/emi/emi/jemi/**'
 })
 
 def apiJar = tasks.register('apiJar', Jar, {
 	archiveClassifier = 'api'
-	dependsOn remapJar
-	from zipTree(remapJar.flatMap { it.archiveFile })
+	dependsOn shadowJar
+	from zipTree(shadowJar.get().archiveFile)
+	include 'LICENSE'
 	include 'fabric.mod.json'
 	include 'emi.mixins.json'
 	include 'emi-fabric.mixins.json'
@@ -142,71 +138,18 @@ publishing {
 		register('maven', MavenPublication) {
 			artifactId = "${rootProject.name}-${project.name}"
 			version = project.ext.mavenVersion
-			artifact(remapJar) {
-				builtBy remapJar
-				classifier ''
+			artifact(shadowJar) {
+				builtBy shadowJar
+				classifier = ''
 			}
 			artifact(filteredSourcesJar) {
 				builtBy filteredSourcesJar
-				classifier 'sources'
+				classifier = 'sources'
 			}
 			artifact(apiJar) {
 				builtBy apiJar
-				classifier 'api'
+				classifier = 'api'
 			}
-		}
-	}
-	setupRepositories(repositories)
-}
-
-void setupRepositories(RepositoryHandler repositories) {
-	if (project.hasProperty("mavenUrl")) {
-		repositories.maven {
-			url project.mavenUrl
-			credentials {
-				username project.mavenUsername
-				password project.mavenPassword
-			}
-		}
-	}
-}
-
-if (System.getenv("MODRINTH_TOKEN")) {
-	modrinth {
-		token = System.getenv("MODRINTH_TOKEN")
-		projectId = 'emi'
-		versionNumber = project.version
-		versionName = project.version
-		versionType = 'release'
-		uploadFile = remapJar
-		gameVersions = [rootProject.minecraft_version]
-		loaders = ['fabric', 'quilt']
-		detectLoaders = false
-		changelog = file('../CHANGELOG.md').text
-	}
-}
-
-if (System.getenv("CURSEFORGE_TOKEN")) {
-	curseforge {
-		apiKey = System.getenv("CURSEFORGE_TOKEN")
-		project {
-			id = '580555'
-			releaseType = 'release'
-			changelogType = 'markdown'
-			changelog = file('../CHANGELOG.md')
-
-			addGameVersion rootProject.minecraft_version
-			addGameVersion 'Fabric'
-			addGameVersion 'Quilt'
-
-			mainArtifact(remapJar.get().archiveFile) {
-				displayName = 'emi-' + project.version
-			}
-		}
-		options {
-			javaIntegration = false
-			forgeGradleIntegration = false
-			javaVersionAutoDetect = false
 		}
 	}
 }

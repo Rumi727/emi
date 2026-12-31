@@ -12,17 +12,18 @@ import dev.emi.emi.jemi.impl.JemiTooltipBuilder;
 import dev.emi.emi.runtime.EmiDrawContext;
 import mezz.jei.api.ingredients.IIngredientHelper;
 import mezz.jei.api.ingredients.IIngredientRenderer;
+import mezz.jei.api.ingredients.rendering.IIngredientRenderContext;
 import mezz.jei.api.ingredients.IIngredientType;
 import mezz.jei.api.ingredients.IIngredientTypeWithSubtypes;
 import mezz.jei.api.ingredients.subtypes.UidContext;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.tooltip.TooltipComponent;
-import net.minecraft.component.ComponentChanges;
-import net.minecraft.item.tooltip.TooltipType;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
-import net.minecraft.util.Identifier;
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent;
+import net.minecraft.core.component.DataComponentPatch;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.item.TooltipFlag;
 
 public class JemiStack<T> extends EmiStack {
 	private final IIngredientType<T> type;
@@ -39,23 +40,21 @@ public class JemiStack<T> extends EmiStack {
 		if (type instanceof IIngredientTypeWithSubtypes<?, T> iitws) {
 			base = iitws.getBase(ingredient);
 		} else {
-			base = helper.getUniqueId(ingredient, UidContext.Recipe);
+			base = helper.getUid(ingredient, UidContext.Recipe);
 		}
 	}
 
 	public String getJeiUid() {
-		return helper.getUniqueId(ingredient, UidContext.Ingredient);
+		return String.valueOf(helper.getUid(ingredient, UidContext.Ingredient));
 	}
 
 	@Override
-	public void render(DrawContext raw, int x, int y, float delta, int flags) {
+	public void render(GuiGraphicsExtractor raw, int x, int y, float delta, int flags) {
 		EmiDrawContext context = EmiDrawContext.wrap(raw);
 		int xOff = (16 - renderer.getWidth()) / 2;
 		int yOff = (16 - renderer.getHeight()) / 2;
-		context.push();
-		context.translate(x + xOff, y + yOff);
-		renderer.render(context.raw(), ingredient);
-		context.pop();
+		renderer.render(context.raw(), ingredient, x + xOff, y + yOff,
+			(flags & RENDER_AMOUNT) != 0 ? IIngredientRenderContext.INGREDIENT : IIngredientRenderContext.ICON);
 	}
 
 	@Override
@@ -69,8 +68,8 @@ public class JemiStack<T> extends EmiStack {
 	}
 
 	@Override
-	public ComponentChanges getComponentChanges() {
-		return ComponentChanges.EMPTY;
+	public DataComponentPatch getComponentChanges() {
+		return DataComponentPatch.EMPTY;
 	}
 
 	@Override
@@ -80,26 +79,30 @@ public class JemiStack<T> extends EmiStack {
 
 	@Override
 	public Identifier getId() {
-		return helper.getResourceLocation(ingredient);
+		return helper.getIdentifier(ingredient);
 	}
 
+	// Legacy JEI tooltip callback is retained for third-party renderer compatibility.
+	@SuppressWarnings("removal")
 	@Override
-	public List<Text> getTooltipText() {
-		return renderer.getTooltip(ingredient, TooltipType.BASIC);
+	public List<Component> getTooltipText() {
+		return renderer.getTooltip(ingredient, net.minecraft.world.item.Item.TooltipContext.of(Minecraft.getInstance().level), Minecraft.getInstance().player, TooltipFlag.NORMAL);
 	}
 
+	// See above: migrate with the JEI 26.3 tooltip context API in a tested follow-up.
+	@SuppressWarnings("removal")
 	@Override
-	public List<TooltipComponent> getTooltip() {
-		List<TooltipComponent> list = Lists.newArrayList();
-		MinecraftClient client = MinecraftClient.getInstance();
+	public List<ClientTooltipComponent> getTooltip() {
+		List<ClientTooltipComponent> list = Lists.newArrayList();
+		Minecraft client = Minecraft.getInstance();
 		JemiTooltipBuilder builder = new JemiTooltipBuilder();
-		renderer.getTooltip(builder, ingredient, client.options.advancedItemTooltips ? TooltipType.ADVANCED : TooltipType.BASIC);
-		list.addAll(builder.tooltip);
+		renderer.getTooltip(builder, ingredient, net.minecraft.world.item.Item.TooltipContext.of(client.level), client.player, client.options.advancedItemTooltips ? TooltipFlag.ADVANCED : TooltipFlag.NORMAL);
+		list.addAll(builder.toClientComponents());
 
 		Identifier id = getId();
 		if (EmiConfig.appendModId && id != null) {
 			String mod = EmiUtil.getModName(id.getNamespace());
-			list.add(TooltipComponent.of(EmiPort.ordered(EmiPort.literal(mod, Formatting.BLUE, Formatting.ITALIC))));
+			list.add(ClientTooltipComponent.create(EmiPort.ordered(EmiPort.literal(mod, ChatFormatting.BLUE, ChatFormatting.ITALIC))));
 		}
 
 		list.addAll(super.getTooltip());
@@ -107,7 +110,7 @@ public class JemiStack<T> extends EmiStack {
 	}
 
 	@Override
-	public Text getName() {
+	public Component getName() {
 		return EmiPort.literal(helper.getDisplayName(ingredient));
 	}
 }

@@ -21,6 +21,7 @@ import org.objectweb.asm.tree.MethodNode;
 import org.objectweb.asm.tree.TypeInsnNode;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
+import org.spongepowered.asm.service.MixinService;
 import org.spongepowered.asm.util.Annotations;
 
 import com.google.common.collect.Maps;
@@ -53,7 +54,16 @@ public class EmiMixinPlugin implements IMixinConfigPlugin {
 
 	@Override
 	public List<String> getMixins() {
-		return null;
+		// JEI is optional.  A JSON-declared @Pseudo mixin still makes Mixin try
+		// to resolve the absent target and log a ClassNotFoundException.
+		// Register this integration only if the target's bytes are available.
+		try {
+			MixinService.getService().getBytecodeProvider()
+				.getClassNode("mezz.jei.library.load.PluginCaller");
+			return List.of("jei.PluginCallerMixin");
+		} catch (ClassNotFoundException | java.io.IOException ignored) {
+			return List.of();
+		}
 	}
 
 	@Override

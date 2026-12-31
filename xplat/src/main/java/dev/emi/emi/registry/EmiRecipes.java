@@ -1,13 +1,18 @@
 package dev.emi.emi.registry;
 
 import java.util.Comparator;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
-
+import net.minecraft.client.resources.language.I18n;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.item.crafting.Recipe;
+import net.minecraft.world.item.crafting.RecipeHolder;
+import net.minecraft.world.item.crafting.RecipeMap;
 import org.jetbrains.annotations.Nullable;
 
 import com.google.common.collect.Iterables;
@@ -31,15 +36,12 @@ import dev.emi.emi.data.EmiRecipeCategoryProperties;
 import dev.emi.emi.runtime.EmiHidden;
 import dev.emi.emi.runtime.EmiLog;
 import dev.emi.emi.runtime.EmiReloadLog;
-import dev.emi.emi.runtime.ProxyRecipeManager;
 import dev.emi.emi.runtime.dev.EmiDev;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenCustomHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArraySet;
-import net.minecraft.client.resource.language.I18n;
-import net.minecraft.recipe.Recipe;
-import net.minecraft.util.Identifier;
+import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
 
 public class EmiRecipes {
 	public static volatile Worker activeWorker = null;
@@ -51,8 +53,10 @@ public class EmiRecipes {
 	private static Map<EmiRecipeCategory, List<EmiIngredient>> workstations = Maps.newHashMap();
 	private static List<EmiRecipe> recipes = Lists.newArrayList();
 
-	public static Map<EmiStack, List<EmiRecipe>> byWorkstation = Maps.newHashMap();
+	public static volatile Map<EmiStack, List<EmiRecipe>> byWorkstation = Map.of();
 	public static List<EmiRecipeDecorator> decorators = Lists.newArrayList();
+
+	public static Map<Recipe<?>, Identifier> recipeIds = Map.of();
 	
 	public static void clear() {
 		setWorker(null);
@@ -61,16 +65,22 @@ public class EmiRecipes {
 		categories.clear();
 		workstations.clear();
 		recipes.clear();
-		byWorkstation.clear();
+		byWorkstation = Map.of();
 		decorators.clear();
 		manager = Manager.EMPTY;
-		ProxyRecipeManager.bakeIds();
+		RecipeMap map = EmiPort.getRecipeMap();
+		recipeIds = new Reference2ObjectOpenHashMap<>();
+		if (map != null) {
+			for (RecipeHolder<?> entry : map.values()) {
+				recipeIds.put(entry.value(), entry.id().identifier());
+			}
+		}
 	}
 
 	public static void bake() {
 		long start = System.currentTimeMillis();
 		recipes.addAll(EmiData.recipes.stream().map(r -> r.get()).toList());
-		categories.sort((a, b) -> EmiRecipeCategoryProperties.getOrder(a) - EmiRecipeCategoryProperties.getOrder(b));
+		categories.sort((a, b) -> Integer.compare(EmiRecipeCategoryProperties.getOrder(a), EmiRecipeCategoryProperties.getOrder(b)));
 		invalidators.addAll(EmiData.recipeFilters);
 
 		invalidators.add(r -> {
@@ -83,6 +93,10 @@ public class EmiRecipes {
 		});
 
 		List<EmiRecipe> filtered = recipes.stream().filter(r -> {
+			if (r == null || r.getCategory() == null) {
+				EmiReloadLog.warn("Skipping recipe with null recipe or category from plugin");
+				return false;
+			}
 			for (Predicate<EmiRecipe> predicate : invalidators) {
 				if (predicate.test(r)) {
 					return false;
@@ -97,7 +111,9 @@ public class EmiRecipes {
 				filteredWorkstations.put(entry.getKey(), w);
 			}
 		}
-		manager = new Manager(categories, filteredWorkstations, filtered, false);
+		Manager initialManager = new Manager(categories, filteredWorkstations, filtered, false);
+		manager = initialManager;
+		byWorkstation = initialManager.byWorkstation;
 		setWorker(new Worker(categories, filteredWorkstations, filtered));
 		EmiLog.info("Baked " + recipes.size() + " recipes in " + (System.currentTimeMillis() - start) + "ms");
 	}
@@ -129,6 +145,7 @@ public class EmiRecipes {
 		private Map<EmiStack, List<EmiRecipe>> byInput = new Object2ObjectOpenCustomHashMap<>(new EmiStackList.ComparisonHashStrategy());
 		private Map<EmiStack, List<EmiRecipe>> byOutput = new Object2ObjectOpenCustomHashMap<>(new EmiStackList.ComparisonHashStrategy());
 		private Map<EmiRecipeCategory, List<EmiRecipe>> byCategory = Maps.newHashMap();
+		private final Map<EmiStack, List<EmiRecipe>> byWorkstation = Maps.newHashMap();
 		private Map<Identifier, EmiRecipe> byId = Maps.newHashMap();
 
 		private Manager() {
@@ -167,7 +184,7 @@ public class EmiRecipes {
 						byId.put(id, recipe);
 					}
 
-					if (EmiConfig.devMode && !id.getPath().startsWith("/") && !ProxyRecipeManager.hasId(id)) {
+					if (EmiConfig.devMode && !id.getPath().startsWith("/") && !recipeIds.containsValue(id)) {
 						incorrectIds.add(id);
 					}
 				}
@@ -187,7 +204,7 @@ public class EmiRecipes {
 
 			for (EmiRecipeCategory category : byCategory.keySet()) {
 				String key = EmiUtil.translateId("emi.category.", category.getId());
-				if (category.getName().equals(EmiPort.translatable(key)) && !I18n.hasTranslation(key)) {
+				if (category.getName().equals(EmiPort.translatable(key)) && !net.minecraft.locale.Language.getInstance().has(key)) {
 					EmiReloadLog.warn("Untranslated recipe category " + category.getId());
 				}
 				List<EmiRecipe> cRecipes = byCategory.get(category);
@@ -298,12 +315,15 @@ public class EmiRecipes {
 		public void run() {
 			long startTime = System.currentTimeMillis();
 			Manager manager = new Manager(categories, workstations, recipes, true);
-			if (activeWorker == this) {
-				long endTime = System.currentTimeMillis();
-				EmiLog.info("Baked recipes after reload in " + (endTime - startTime) + "ms");
-				EmiRecipes.manager = manager;
+			synchronized (EmiRecipes.class) {
+				if (activeWorker == this) {
+					long endTime = System.currentTimeMillis();
+					EmiLog.info("Baked recipes after reload in " + (endTime - startTime) + "ms");
+					EmiRecipes.manager = manager;
+					EmiRecipes.byWorkstation = manager.byWorkstation;
+					activeWorker = null;
+				}
 			}
-			setWorker(null);
 		}
 	}
 }

@@ -5,7 +5,11 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
-
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.ApiStatus;
 
 import com.google.common.collect.Lists;
@@ -14,6 +18,9 @@ import com.google.common.collect.Sets;
 
 import dev.emi.emi.EmiPort;
 import dev.emi.emi.api.EmiApi;
+import dev.emi.emi.recipe.EmiSubtypeInputs;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.world.item.Item;
 import dev.emi.emi.api.recipe.handler.EmiCraftContext;
 import dev.emi.emi.api.recipe.handler.EmiRecipeHandler;
 import dev.emi.emi.api.recipe.handler.StandardRecipeHandler;
@@ -25,11 +32,6 @@ import dev.emi.emi.registry.EmiStackList;
 import dev.emi.emi.runtime.EmiFavorite;
 import it.unimi.dsi.fastutil.objects.Object2LongMap;
 import it.unimi.dsi.fastutil.objects.Object2LongOpenHashMap;
-import net.minecraft.client.gui.screen.ingame.HandledScreen;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.entity.player.PlayerInventory;
-import net.minecraft.item.ItemStack;
-import net.minecraft.screen.slot.Slot;
 
 @SuppressWarnings({"unchecked", "rawtypes"})
 public class EmiPlayerInventory {
@@ -39,19 +41,19 @@ public class EmiPlayerInventory {
 	
 	@Deprecated
 	@ApiStatus.Internal
-	public EmiPlayerInventory(PlayerEntity entity) {
-		HandledScreen<?> screen = EmiApi.getHandledScreen();
-		if (screen != null && screen.getScreenHandler() != null) {
-			if (screen.getScreenHandler().getCursorStack() != null) {
-				addStack(screen.getScreenHandler().getCursorStack());
+	public EmiPlayerInventory(Player entity) {
+		AbstractContainerScreen<?> screen = EmiApi.getHandledScreen();
+		if (screen != null && screen.getMenu() != null) {
+			if (screen.getMenu().getCarried() != null) {
+				addStack(screen.getMenu().getCarried());
 			}
 			List<EmiRecipeHandler<?>> handlers = (List) EmiRecipeFiller.getAllHandlers(screen);
 			if (!handlers.isEmpty()) {
 				if (handlers.get(0) instanceof StandardRecipeHandler standard) {
-					List<Slot> slots = standard.getInputSources(screen.getScreenHandler());
+					List<Slot> slots = standard.getInputSources(screen.getMenu());
 					for (Slot slot : slots) {
-						if (slot.canTakeItems(entity)) {
-							addStack(slot.getStack());
+						if (slot.mayPickup(entity)) {
+							addStack(slot.getItem());
 						}
 					}
 					return;
@@ -59,9 +61,9 @@ public class EmiPlayerInventory {
 			}
 		}
 
-		PlayerInventory pInv = entity.getInventory();
-		for (int i = 0; i < pInv.main.size(); i++) {
-			addStack(pInv.main.get(i));
+		Inventory pInv = entity.getInventory();
+		for (int i = 0; i < pInv.getNonEquipmentItems().size(); i++) {
+			addStack(pInv.getNonEquipmentItems().get(i));
 		}
 	}
 
@@ -69,20 +71,20 @@ public class EmiPlayerInventory {
 		for (EmiStack stack : stacks) {
 			addStack(stack);
 		}
-		HandledScreen<?> screen = EmiApi.getHandledScreen();
-		if (screen != null && screen.getScreenHandler() != null) {
-			if (screen.getScreenHandler().getCursorStack() != null) {
-				addStack(screen.getScreenHandler().getCursorStack());
+		AbstractContainerScreen<?> screen = EmiApi.getHandledScreen();
+		if (screen != null && screen.getMenu() != null) {
+			if (screen.getMenu().getCarried() != null) {
+				addStack(screen.getMenu().getCarried());
 			}
 		}
 	}
 
-	public static EmiPlayerInventory of(PlayerEntity entity) {
-		HandledScreen<?> screen = EmiApi.getHandledScreen();
+	public static EmiPlayerInventory of(Player entity) {
+		AbstractContainerScreen<?> screen = EmiApi.getHandledScreen();
 		if (screen != null) {
 			List<EmiRecipeHandler<?>> handlers = (List) EmiRecipeFiller.getAllHandlers(screen);
 			if (!handlers.isEmpty()) {
-				return handlers.get(0).getInventory((HandledScreen) screen);
+				return handlers.get(0).getInventory((AbstractContainerScreen) screen);
 			}
 		}
 		if (entity == null) {
@@ -103,7 +105,7 @@ public class EmiPlayerInventory {
 	}
 
 	public Predicate<EmiRecipe> getPredicate() {
-		HandledScreen screen = EmiApi.getHandledScreen();
+		AbstractContainerScreen screen = EmiApi.getHandledScreen();
 		List<EmiRecipeHandler> handlers = EmiRecipeFiller.getAllHandlers(screen);
 		if (!handlers.isEmpty()) {
 			EmiCraftContext context = new EmiCraftContext(screen, this, EmiCraftContext.Type.CRAFTABLE);
@@ -128,6 +130,13 @@ public class EmiPlayerInventory {
 		Set<EmiRecipe> set = Sets.newHashSet();
 		for (EmiStack stack : inventory.keySet()) {
 			set.addAll(EmiApi.getRecipeManager().getRecipesByInput(stack));
+			// A recipe may have no other input to find it by. Keep browser lookup exact.
+			if (stack.getKey() instanceof Item item && Comparison.usesJeiItemSubtype(stack)
+					&& stack.get(DataComponents.CUSTOM_DATA) != null) {
+				for (EmiRecipe recipe : EmiApi.getRecipeManager().getRecipesByInput(EmiStack.of(item))) {
+					if (EmiSubtypeInputs.applies(recipe)) set.add(recipe);
+				}
+			}
 		}
 		return set.stream().filter(r -> !r.hideCraftable() && predicate.test(r) && r.getOutputs().size() > 0)
 			.map(r -> new EmiFavorite.Craftable(r))
@@ -143,14 +152,17 @@ public class EmiPlayerInventory {
 	}
 
 	public List<Boolean> getCraftAvailability(EmiRecipe recipe) {
+		if (EmiSubtypeInputs.applies(recipe)) {
+			return EmiSubtypeInputs.availability(recipe, List.copyOf(inventory.values()), 1);
+		}
 		Object2LongMap<EmiStack> used = new Object2LongOpenHashMap<>();
 		List<Boolean> states = Lists.newArrayList();
 		outer:
 		for (EmiIngredient ingredient : recipe.getInputs()) {
 			for (EmiStack stack : ingredient.getEmiStacks()) {
 				long desired = stack.getAmount();
-				if (inventory.containsKey(stack)) {
-					EmiStack identity = inventory.get(stack);
+				EmiStack identity = inventory.get(stack);
+				if (identity != null) {
 					long alreadyUsed = used.getOrDefault(identity, 0);
 					long available = identity.getAmount() - alreadyUsed;
 					if (available >= desired) {
@@ -170,6 +182,9 @@ public class EmiPlayerInventory {
 	}
 
 	public boolean canCraft(EmiRecipe recipe, long amount) {
+		if (EmiSubtypeInputs.applies(recipe)) {
+			return !EmiSubtypeInputs.availability(recipe, List.copyOf(inventory.values()), amount).contains(false);
+		}
 		Object2LongMap<EmiStack> used = new Object2LongOpenHashMap<>();
 		outer:
 		for (EmiIngredient ingredient : recipe.getInputs()) {
@@ -178,8 +193,8 @@ public class EmiPlayerInventory {
 			}
 			for (EmiStack stack : ingredient.getEmiStacks()) {
 				long desired = stack.getAmount() * amount;
-				if (inventory.containsKey(stack)) {
-					EmiStack identity = inventory.get(stack);
+				EmiStack identity = inventory.get(stack);
+				if (identity != null) {
 					long alreadyUsed = used.getOrDefault(identity, 0);
 					long available = identity.getAmount() - alreadyUsed;
 					if (available >= desired) {

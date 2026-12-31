@@ -1,0 +1,117 @@
+import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.Path
+import org.gradle.api.GradleException
+
+def mcVersionPattern = ~/^[0-9]+(?:\.[0-9]+)+$/
+def profileNamePattern = ~/^([0-9]+(?:\.[0-9]+)+)\.properties$/
+
+def compareMcVersions = { String a, String b ->
+	def partsA = a.split('\\.')
+	def partsB = b.split('\\.')
+	def len = Math.min(partsA.length, partsB.length)
+	for (int i = 0; i < len; i++) {
+		def cmp = new BigInteger(partsA[i]) <=> new BigInteger(partsB[i])
+		if (cmp != 0) {
+			return cmp
+		}
+	}
+	return partsA.length <=> partsB.length
+}
+
+rootProject.ext.loadMcTarget = { Object defaultTarget, Collection<String> requiredKeys ->
+	if (requiredKeys == null) {
+		throw new GradleException('requiredKeys must not be null')
+	}
+
+	def normalizedKeys = requiredKeys.collect { key ->
+		key == null ? '' : key.toString().trim()
+	}.unique()
+
+	if (normalizedKeys.isEmpty() || normalizedKeys.any { it.isEmpty() }) {
+		throw new GradleException('requiredKeys must contain at least one non-blank key')
+	}
+	if (!normalizedKeys.contains('minecraft_version')) {
+		throw new GradleException("requiredKeys must include 'minecraft_version'")
+	}
+
+	Path versionsDir = rootProject.file('versions').toPath()
+	if (!Files.isDirectory(versionsDir)) {
+		throw new GradleException("Missing versions directory: ${versionsDir}")
+	}
+
+	Map<String, Path> discoveredProfiles = new LinkedHashMap<>()
+	Files.list(versionsDir).withCloseable { stream ->
+		stream.forEach { Path entry ->
+			if (Files.isRegularFile(entry, LinkOption.NOFOLLOW_LINKS)) {
+				def matcher = profileNamePattern.matcher(entry.fileName.toString())
+				if (matcher.matches()) {
+					discoveredProfiles.put(matcher.group(1), entry)
+				}
+			}
+		}
+	}
+
+	if (discoveredProfiles.isEmpty()) {
+		throw new GradleException("No valid target profiles found in ${versionsDir}")
+	}
+
+	List<String> supportedTargets = new ArrayList<>(discoveredProfiles.keySet())
+	supportedTargets.sort(compareMcVersions)
+
+	def rawTarget = rootProject.hasProperty('mcTarget')
+			? rootProject.property('mcTarget')
+			: defaultTarget
+	def selectedMcTarget = rawTarget == null ? '' : rawTarget.toString().trim()
+
+	if (!mcVersionPattern.matcher(selectedMcTarget).matches()) {
+		throw new GradleException(
+				"Invalid mcTarget '${selectedMcTarget}'. Expected an ASCII dotted numeric version (e.g. 26.4 or 26.4.1). Supported targets: ${supportedTargets.join(', ')}"
+		)
+	}
+
+	if (!discoveredProfiles.containsKey(selectedMcTarget)) {
+		throw new GradleException(
+				"Unsupported mcTarget '${selectedMcTarget}'. Supported targets: ${supportedTargets.join(', ')}"
+		)
+	}
+
+	Path profilePath = discoveredProfiles.get(selectedMcTarget)
+	if (!Files.isRegularFile(profilePath, LinkOption.NOFOLLOW_LINKS)) {
+		throw new GradleException("Missing target properties file: ${profilePath}")
+	}
+
+	def targetProperties = new Properties()
+	Files.newBufferedReader(profilePath, StandardCharsets.UTF_8).withCloseable { reader ->
+		targetProperties.load(reader)
+	}
+
+	def missingKeys = normalizedKeys.findAll { key ->
+		def value = targetProperties.getProperty(key)
+		value == null || value.trim().isEmpty()
+	}
+	if (!missingKeys.isEmpty()) {
+		throw new GradleException(
+				"Missing or blank required keys in ${profilePath.fileName}: ${missingKeys.join(', ')}"
+		)
+	}
+
+	def minecraftVersion = targetProperties.getProperty('minecraft_version').trim()
+	if (minecraftVersion != selectedMcTarget) {
+		throw new GradleException(
+				"Target profile ${profilePath.fileName} has minecraft_version='${minecraftVersion}', expected '${selectedMcTarget}'"
+		)
+	}
+
+	Map<String, String> exported = new LinkedHashMap<>()
+	rootProject.ext.set('mcTarget', selectedMcTarget)
+	exported.put('mcTarget', selectedMcTarget)
+	normalizedKeys.each { key ->
+		def value = targetProperties.getProperty(key).trim()
+		rootProject.ext.set(key, value)
+		exported.put(key, value)
+	}
+
+	return Collections.unmodifiableMap(exported)
+}
